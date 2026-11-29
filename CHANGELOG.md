@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+The skill teaches the embedded sign-in form (`@canopy-io/browser` 0.6.0, `@canopy-io/react`, `@canopy-io/angular` and `@canopy-io/nextjs` 0.2.0). `SKILL.md` and a new section in `references/choosing.md` send a Direct API app to the form the SDK draws rather than building its screens, with its setup: a web publishable key, the page on the Direct API's own site, its origin and return URL, and CAPTCHA. `references/react.md`, `angular.md` and `nextjs-app.md` each show the form, and say where its session is read and that the Hosted Login provider must not wrap its page. `mistakes.md` names the form behind the Hosted Login provider and the Direct API on another site, and offers the form where a page is built only for the product's look.
+
 ## 0.9.2
 
 A Direct API access token now names its Environment's id as `aud`, so a verifier that leaves `audience` out refuses it. Rule 3 in `SKILL.md`, `references/node.md`, `express.md`, `nestjs.md` and `mistakes.md` now say a Hosted Login token names the OAuth `client_id`, a Direct API token the Environment's id, and that a backend accepting both lists both (`[clientId, environmentId]`). Every verifier block names an audience, including the machine-client and delegated blocks, which also verify a person's token. Rule 7 and `mistakes.md` say the 30-second refresh forgiveness also covers a backend proxy. The skill's code compiles against `@canopy-io/node` 0.27.0, `@canopy-io/nestjs` 0.9.6, `@canopy-io/browser` 0.6.0, `@canopy-io/react` 0.2.0, `@canopy-io/angular` 0.2.0 and `@canopy-io/nextjs` 0.2.0.

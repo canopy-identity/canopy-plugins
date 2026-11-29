@@ -75,6 +75,44 @@ export function Header() {
 - `useUser<TCustom>()` returns the ID token's claims (`sub`, `email`, `name`, and the Environment's custom claims marked for the ID token, each optional). Show them; never authorize from them.
 - `useAuth().error` is `CanopyAuthError` (Canopy answered; `needsSignIn` means just show the button) or `CanopyConnectionError` (no answer could be read: on a page that never signed in, check **Allowed web origins**).
 
+## The embedded sign-in form
+
+`<SignInForm>` draws Canopy's sign-in and sign-up screens in your page through the Direct API, with no redirect. It does not need `<CanopyProvider>`, and must not sit inside one: the provider would send the visitor to Canopy's hosted sign-in first.
+
+```tsx
+import { useEffect, useSyncExternalStore } from "react";
+import { createCanopyDirectClient, SignInForm } from "@canopy-io/react";
+
+// Once, outside React: the rest of the app reads the session here.
+const direct = createCanopyDirectClient({
+  publishableKey: "pk_…",
+  baseUrl: "https://auth.example.com", // the page's own site
+});
+
+export function SignInPage({ onDone }: { onDone: () => void }) {
+  const session = useSyncExternalStore(
+    (listener) => direct.subscribe(listener),
+    () => direct.getSnapshot(),
+  );
+
+  // Restores a session on a reload, after the form has mounted.
+  useEffect(() => {
+    void direct.start().catch(() => undefined);
+  }, []);
+
+  if (session.status === "signed-in") {
+    return <p>Signed in as {session.identity?.email}</p>;
+  }
+
+  return (
+    <SignInForm client={direct} fallback={<p>Loading</p>} onSignedIn={onDone} />
+  );
+}
+```
+
+- Props: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen` (`"sign-in"` or `"sign-up"`), `appearance` (published `--hp-*` tokens), `returnUrl`, `onSignedIn`, `onScreenChange`, and `className`, `style`, `id`, `fallback`. Rendering again with the same props sends nothing.
+- The hooks read the Hosted Login provider, not this session: read it from `direct`, and call your API with `await direct.getAccessToken()`. Your API verifies it with the Environment's id as `audience`.
+
 ## Calling your API
 
 ```tsx

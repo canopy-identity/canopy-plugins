@@ -24,7 +24,7 @@ Signing people in with Google through `passport`, NextAuth or the provider's own
 
 ## A sign-in page built only to carry the product's look
 
-Moving from Hosted Login to the Direct API so the sign-in page can use the product's logo, colors, fonts, wording or its own CSS takes on MFA, passkeys, social sign-in, organization policy and account recovery, which the hosted pages already do. Brand the hosted pages instead (`/api/v1/branding`, [node.md](node.md)), per app where apps differ. Saving branding without reading the fonts and text keys lists, or without previewing, guesses at ids and wording the API then refuses.
+Moving from Hosted Login to the Direct API so the sign-in page can use the product's logo, colors, fonts, wording or its own CSS takes on MFA, passkeys, social sign-in, organization policy and account recovery, which the hosted pages already do. Brand the hosted pages instead (`/api/v1/branding`, [node.md](node.md)), per app where apps differ; when the sign-in must be on the product's own page, use the embedded form, which wears the same branding ([choosing.md](choosing.md)). Saving branding without reading the fonts and text keys lists, or without previewing, guesses at ids and wording the API then refuses.
 
 ## A sign-in `state` that is not tied to the browser
 
@@ -147,6 +147,14 @@ Mapping a dozen metadata keys onto the access token to save a request puts a few
 ## A scoped API key without the read scopes
 
 The guard and `LocalAuthorizer` read grant roots (`identity.view`) and the hierarchy (`hierarchy.view`). Missing either one shows up as `500`s on guarded routes. Add the scopes; do not catch the error.
+
+## The embedded form behind the Hosted Login provider
+
+Rendering `<SignInForm>` inside `<CanopyProvider>`, or `<canopy-sign-in-form>` on a page `provideCanopy` resumes, sends every visitor to Canopy's hosted sign-in first. Put the form's page outside the provider, or pass `resume: false`, and read its session from the Direct API client, not from `useAuth()` or `CanopyAuth`.
+
+## The embedded form's Direct API on another site
+
+A `baseUrl` on a different site from the page answers `cross_site_cookie`, or signs in once and ends the session on the next reload: the browser drops the refresh cookie as third-party. Serve the Direct API from a custom auth domain on the page's site, or a same-site proxy. In Next.js, the package's own proxy does this.
 
 ## A Next.js app signing in from the browser
 

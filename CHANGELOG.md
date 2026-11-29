@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+A Direct API access token now names its Environment's id as `aud`, so a verifier that leaves `audience` out refuses it. Rule 3 in `SKILL.md`, `references/node.md`, `express.md`, `nestjs.md` and `mistakes.md` now say a Hosted Login token names the OAuth `client_id`, a Direct API token the Environment's id, and that a backend accepting both lists both (`[clientId, environmentId]`). Every verifier block names an audience, including the machine-client and delegated blocks, which also verify a person's token. Rule 7 and `mistakes.md` say the 30-second refresh forgiveness also covers a backend proxy. The skill's code compiles against `@canopy-io/node` 0.27.0, `@canopy-io/nestjs` 0.9.6, `@canopy-io/browser` 0.6.0, `@canopy-io/react` 0.2.0, `@canopy-io/angular` 0.2.0 and `@canopy-io/nextjs` 0.2.0.
+
 ## 0.9.1
 
 The skill follows the Developer Console's new layout. Token lifetimes, custom claims and the issuer and signing keys are on **Tokens & Keys**, beside **Authentication**, and an Environment's **Allowed web origins** are on **Authentication → Allowed URLs**. `references/spa.md`, `node.md`, `nestjs.md` and `choosing.md` send a developer there. The skill's code compiles against `@canopy-io/node` 0.26.2.

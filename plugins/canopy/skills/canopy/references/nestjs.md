@@ -10,7 +10,7 @@ Requires NestJS 10 or 11. `@canopy-io/node` comes with it.
 
 Register it once, in the root module, with `isGlobal: true`. Guarded controllers usually live in feature modules, and the guards there resolve the module's providers only when it is global; without it the application refuses to start.
 
-`verify` is required: the module builds a `TokenVerifier` at startup. Name the Environment (`environmentId`), or `issuer` on a custom auth domain or self-hosted instance. A backend that reaches Canopy at a different address than the one its tokens name passes `issuer` as the token's `iss` reads plus `jwksUri` at the address it can reach ([node.md](node.md)). For Hosted Login, add `audience`, your OAuth `client_id`; for the Direct API, leave it out.
+`verify` is required: the module builds a `TokenVerifier` at startup. Name the Environment (`environmentId`), or `issuer` on a custom auth domain or self-hosted instance. A backend that reaches Canopy at a different address than the one its tokens name passes `issuer` as the token's `iss` reads plus `jwksUri` at the address it can reach ([node.md](node.md)). Add `audience`: your OAuth `client_id` for Hosted Login, the Environment's id for the Direct API, or both as a list.
 
 ```ts
 import { Module } from "@nestjs/common";
@@ -29,8 +29,11 @@ interface AuthedRequest {
       apiKey: process.env.CANOPY_API_KEY,
       verify: {
         environmentId: process.env.CANOPY_ENVIRONMENT_ID ?? "",
-        // Hosted Login: your OAuth client id. Direct API: leave this out.
-        audience: process.env.CANOPY_OAUTH_CLIENT_ID,
+        // Hosted Login tokens name your OAuth client id; Direct API tokens
+        // name the Environment's id. To accept both, list both.
+        audience:
+          process.env.CANOPY_OAUTH_CLIENT_ID ??
+          process.env.CANOPY_ENVIRONMENT_ID,
       },
       resolveIdentity: (request) => request.canopyToken?.sub,
       resolveNode: (request) => request.params?.["nodeId"],
@@ -62,6 +65,8 @@ interface AuthedRequest {
         apiKey: config.getOrThrow<string>("CANOPY_API_KEY"),
         verify: {
           environmentId: config.getOrThrow<string>("CANOPY_ENVIRONMENT_ID"),
+          // A Direct API token names the Environment.
+          audience: config.getOrThrow<string>("CANOPY_ENVIRONMENT_ID"),
         },
         resolveIdentity: (request) => request.canopyToken?.sub,
         resolveNode: (request) => request.params?.["nodeId"],

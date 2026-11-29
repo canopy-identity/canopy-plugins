@@ -107,6 +107,32 @@ export async function listDeals(): Promise<unknown> {
 - A separate API verifies the token with `TokenVerifier` and `audience` set to the same `client_id` ([node.md](node.md)).
 - `accessToken` is for server code only. Never pass it to a client component, put it in a cookie of your own, or render it.
 
+## Signing in on your own page
+
+`<SignInForm>` from `@canopy-io/nextjs/client` draws Canopy's sign-in and sign-up screens in a page of the app. Its calls go to the proxy's `/auth/direct`, which signs the person in as your server and seals the session into the same cookie: no token reaches the browser, and `auth()` works as after Hosted Login.
+
+- Set `CANOPY_PUBLISHABLE_KEY` (the Environment's **Web** key) and `CANOPY_API_KEY` (a secret key of the same Environment) beside the variables above; `CANOPY_CLIENT_ID` and `CANOPY_CLIENT_SECRET` are needed only if the app also uses Hosted Login. On a custom auth domain, whose issuer names no Environment, add `CANOPY_ENVIRONMENT_ID`.
+- Add the app's origin to **Allowed web origins**: the form reads the Environment's configuration, words and CSS from Canopy in the browser.
+- `canopyProxy({ protect: [...], signInPage: "/sign-in" })` sends signed-out visitors to your page instead of Hosted Login.
+
+```tsx
+// app/sign-in/page.tsx, a server component
+import { signInFormProps } from "@canopy-io/nextjs";
+import { SignInForm } from "@canopy-io/nextjs/client";
+
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ returnTo?: string }>;
+}) {
+  const { returnTo } = await searchParams;
+
+  return <SignInForm {...signInFormProps()} returnTo={returnTo ?? "/"} />;
+}
+```
+
+`signInFormProps()` hands the form the publishable key, Canopy's origin and the proxy's route, never a secret. After a sign-in the form goes to `returnTo`, a path on the app's site, and refreshes the route so server components render signed in.
+
 ## Client components
 
 ```tsx

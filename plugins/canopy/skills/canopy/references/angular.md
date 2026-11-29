@@ -136,6 +136,56 @@ export class DealActionsComponent {
 - The browser client answers: an Environment-wide check from the token's `permissions` claim and a check at the session's organization from `org_permissions`, with no request; the other checks made together go in one request, and answers are held until the token changes. Change detection and reading a signal again ask nothing new. Never add a cache, a timer, an `effect` that re-checks, or an `HttpClient` call to the evaluate route beside it: each multiplies the requests every visitor's browser makes.
 - These checks decide what renders. They never replace the API's own check: the backend authorizes every request ([node.md](node.md), [nestjs.md](nestjs.md)).
 
+## The embedded sign-in form
+
+`<canopy-sign-in-form>` (`CanopySignInFormComponent`, standalone) draws Canopy's sign-in and sign-up screens in your page through the Direct API. It does not need `provideCanopy`; when the app also has one, pass `resume: false` for the form's page, or `provideCanopy` sends the visitor to Canopy's hosted sign-in first.
+
+```ts
+import { Component, signal } from "@angular/core";
+import {
+  CanopySignInFormComponent,
+  createCanopyDirectClient,
+  type DirectSessionSnapshot,
+} from "@canopy-io/angular";
+
+// Once, outside Angular: the rest of the app reads the session here.
+const direct = createCanopyDirectClient({
+  publishableKey: "pk_…",
+  baseUrl: "https://auth.example.com", // the page's own site
+});
+
+@Component({
+  selector: "app-sign-in",
+  imports: [CanopySignInFormComponent],
+  template: `
+    @if (done() && session().status === "signed-in") {
+      <p>Signed in as {{ session().identity?.email }}</p>
+    } @else {
+      <canopy-sign-in-form [client]="direct" (signedIn)="done.set(true)" />
+    }
+  `,
+})
+export class SignInPage {
+  readonly direct = direct;
+  readonly session = signal<DirectSessionSnapshot>(direct.getSnapshot());
+  // Swap the form out on (signedIn), not on the session: after a new second
+  // factor the session is signed in while the form shows the recovery codes.
+  readonly done = signal(false);
+
+  constructor() {
+    direct.subscribe(() => this.session.set(direct.getSnapshot()));
+    // Restores a session on a reload, after the form has mounted.
+    direct
+      .start()
+      .then((result) => this.done.set(result.status === "signed-in"))
+      .catch(() => undefined);
+  }
+}
+```
+
+- Inputs: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen`, `appearance`, `returnUrl`; outputs `(signedIn)` and `(screenChange)`, which run change detection with or without zone.js. Change detection with the same inputs sends nothing.
+- `CanopyAuth`, `CanopyPermissions`, the guard and the interceptor read the Hosted Login session, not this one: call your API with `await direct.getAccessToken()`. Your API verifies it with the Environment's id as `audience`.
+
 ## Organizations
 
 ```ts

@@ -212,7 +212,7 @@ export async function rebrandSignIn() {
 
 ## Verifying an access token
 
-One fetch of the signing keys, then every verification is local. Name the Environment, and name your client when the tokens come from Hosted Login: those carry `aud`, your OAuth `client_id`, and the verifier refuses a token whose `aud` it was not told to check. Direct API tokens carry none, so leave `audience` out for them.
+One fetch of the signing keys, then every verification is local. Name the Environment, and the audience your tokens carry: a Hosted Login token's `aud` is your OAuth `client_id`, a Direct API token's is the Environment's id. The verifier refuses a token whose `aud` it was not told to check; list both to accept both.
 
 ```ts
 import {
@@ -225,8 +225,10 @@ import {
 // only (your end users); admin, staff and API-key tokens are refused.
 const verifier = new TokenVerifier({
   environmentId: process.env.CANOPY_ENVIRONMENT_ID ?? "",
-  // Hosted Login: your OAuth client id. Direct API: leave this out.
-  audience: process.env.CANOPY_OAUTH_CLIENT_ID,
+  // Hosted Login tokens name your OAuth client id; Direct API tokens name
+  // the Environment's id. To accept both, list both.
+  audience:
+    process.env.CANOPY_OAUTH_CLIENT_ID ?? process.env.CANOPY_ENVIRONMENT_ID,
 });
 
 export async function authenticate(
@@ -299,6 +301,8 @@ import {
 
 const verifier = new TokenVerifier({
   environmentId: process.env.CANOPY_ENVIRONMENT_ID,
+  // A person's Direct API token names the Environment.
+  audience: process.env.CANOPY_ENVIRONMENT_ID,
   // The audience this API answers to, which a service token's `aud` names.
   serviceAudience: "https://api.example.com",
 });
@@ -362,6 +366,8 @@ import {
 
 const verifier = new TokenVerifier({
   environmentId: process.env.CANOPY_ENVIRONMENT_ID,
+  // A person's Direct API token names the Environment.
+  audience: process.env.CANOPY_ENVIRONMENT_ID,
   // A delegated token names the API, as a service token does.
   serviceAudience: "https://api.example.com",
 });

@@ -21,8 +21,10 @@ const canopy = new Canopy({ apiKey: process.env.CANOPY_API_KEY });
 const authorizer = new LocalAuthorizer(canopy.client);
 const verifier = new TokenVerifier({
   environmentId: process.env.CANOPY_ENVIRONMENT_ID ?? "",
-  // Hosted Login: your OAuth client id. Direct API: leave this out.
-  audience: process.env.CANOPY_OAUTH_CLIENT_ID,
+  // Hosted Login tokens name your OAuth client id; Direct API tokens name
+  // the Environment's id. To accept both, list both.
+  audience:
+    process.env.CANOPY_OAUTH_CLIENT_ID ?? process.env.CANOPY_ENVIRONMENT_ID,
 });
 
 interface CanopyLocals {

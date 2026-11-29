@@ -158,25 +158,27 @@ const direct = createCanopyDirectClient({
   selector: "app-sign-in",
   imports: [CanopySignInFormComponent],
   template: `
-    @if (session().status === "signed-in") {
+    @if (done() && session().status === "signed-in") {
       <p>Signed in as {{ session().identity?.email }}</p>
     } @else {
-      <canopy-sign-in-form [client]="direct" (signedIn)="sync()" />
+      <canopy-sign-in-form [client]="direct" (signedIn)="done.set(true)" />
     }
   `,
 })
 export class SignInPage {
   readonly direct = direct;
   readonly session = signal<DirectSessionSnapshot>(direct.getSnapshot());
+  // Swap the form out on (signedIn), not on the session: after a new second
+  // factor the session is signed in while the form shows the recovery codes.
+  readonly done = signal(false);
 
   constructor() {
-    direct.subscribe(() => this.sync());
+    direct.subscribe(() => this.session.set(direct.getSnapshot()));
     // Restores a session on a reload, after the form has mounted.
-    void direct.start().catch(() => undefined);
-  }
-
-  sync(): void {
-    this.session.set(direct.getSnapshot());
+    direct
+      .start()
+      .then((result) => this.done.set(result.status === "signed-in"))
+      .catch(() => undefined);
   }
 }
 ```

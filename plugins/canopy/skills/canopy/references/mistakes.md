@@ -152,6 +152,10 @@ The guard and `LocalAuthorizer` read grant roots (`identity.view`) and the hiera
 
 Rendering `<SignInForm>` inside `<CanopyProvider>`, or `<canopy-sign-in-form>` on a page `provideCanopy` resumes, sends every visitor to Canopy's hosted sign-in first. Put the form's page outside the provider, or pass `resume: false`, and read its session from the Direct API client, not from `useAuth()` or `CanopyAuth`.
 
+## The embedded form swapped out on the session
+
+Hiding the form as soon as the Direct API client reads signed in. When a person sets up a second factor, the client is signed in while the form still shows their recovery codes, which they never see again. Swap the form out on `onSignedIn` (`(signedIn)` in Angular), and on a session `start()` restored.
+
 ## The embedded form's Direct API on another site
 
 A `baseUrl` on a different site from the page answers `cross_site_cookie`, or signs in once and ends the session on the next reload: the browser drops the refresh cookie as third-party. Serve the Direct API from a custom auth domain on the page's site, or a same-site proxy. In Next.js, the package's own proxy does this.

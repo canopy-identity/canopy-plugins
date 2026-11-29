@@ -2,7 +2,7 @@
 
 ## 0.10.0
 
-The skill teaches the embedded sign-in form (`@canopy-io/browser` 0.6.0, `@canopy-io/react`, `@canopy-io/angular` and `@canopy-io/nextjs` 0.2.0). `SKILL.md` and a new section in `references/choosing.md` send a Direct API app to the form the SDK draws rather than building its screens, with its setup: a web publishable key, the page on the Direct API's own site, its origin and return URL, and CAPTCHA. `references/react.md`, `angular.md` and `nextjs-app.md` each show the form, and say where its session is read and that the Hosted Login provider must not wrap its page. `mistakes.md` names the form behind the Hosted Login provider and the Direct API on another site, and offers the form where a page is built only for the product's look.
+The skill teaches the embedded sign-in form (`@canopy-io/browser` 0.6.0, `@canopy-io/react`, `@canopy-io/angular` and `@canopy-io/nextjs` 0.2.0). `SKILL.md` and a new section in `references/choosing.md` send a Direct API app to the form the SDK draws rather than building its screens, with its setup: a web publishable key, the page on the Direct API's own site, its origin and return URL, and CAPTCHA. `references/react.md`, `angular.md` and `nextjs-app.md` each show the form, and say where its session is read and that the Hosted Login provider must not wrap its page. `mistakes.md` names the form behind the Hosted Login provider, the form swapped out on the session (which hides the recovery codes), and the Direct API on another site, and offers the form where a page is built only for the product's look.
 
 ## 0.9.2
 

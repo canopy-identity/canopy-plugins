@@ -80,7 +80,7 @@ export function Header() {
 `<SignInForm>` draws Canopy's sign-in and sign-up screens in your page through the Direct API, with no redirect. It does not need `<CanopyProvider>`, and must not sit inside one: the provider would send the visitor to Canopy's hosted sign-in first.
 
 ```tsx
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { createCanopyDirectClient, SignInForm } from "@canopy-io/react";
 
 // Once, outside React: the rest of the app reads the session here.
@@ -94,18 +94,31 @@ export function SignInPage({ onDone }: { onDone: () => void }) {
     (listener) => direct.subscribe(listener),
     () => direct.getSnapshot(),
   );
+  // Swap the form out on onSignedIn, not on the session: after a new second
+  // factor the session is signed in while the form shows the recovery codes.
+  const [done, setDone] = useState(false);
 
   // Restores a session on a reload, after the form has mounted.
   useEffect(() => {
-    void direct.start().catch(() => undefined);
+    direct
+      .start()
+      .then((result) => setDone(result.status === "signed-in"))
+      .catch(() => undefined);
   }, []);
 
-  if (session.status === "signed-in") {
+  if (done && session.status === "signed-in") {
     return <p>Signed in as {session.identity?.email}</p>;
   }
 
   return (
-    <SignInForm client={direct} fallback={<p>Loading</p>} onSignedIn={onDone} />
+    <SignInForm
+      client={direct}
+      fallback={<p>Loading</p>}
+      onSignedIn={() => {
+        setDone(true);
+        onDone();
+      }}
+    />
   );
 }
 ```

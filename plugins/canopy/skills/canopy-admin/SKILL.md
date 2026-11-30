@@ -27,6 +27,8 @@ Every tool's description starts with its level: the **Account**, the approved **
 | An organization's own SAML or OIDC connection    | `ApiOrganizationSsoConnectionController_*`         | `ApiSsoController_*` (connections the Account owns)        |
 | A machine client's role                          | `ApiOAuthClientsController_assignRole`             | `ApiAssignmentsController_assignRole` (people)             |
 
+**Plan.** Creating an organization, switching the organizations container on, requiring MFA (for the Environment or one organization), turning on passkey sign-in and enabling a third social provider in one Environment start on the Starter plan; single sign-on connections, and requiring single sign-on for an organization, start on Pro. Members, roles and nodes inside an organization that already exists, and turning any of these off, are accepted on every plan. A refusal with `403 plan_feature_unavailable` or `409 plan_limit_exceeded` names the plan that lifts it in `data.required_plan`: tell the user and stop. Do not retry, try another tool, or reach the same setting another way.
+
 Use an organization's tools (`ApiOrganization*`) only when the request names an organization. A team, region or department in the Environment's hierarchy is a node, granted with `ApiAssignmentsController_assignRole`, even when the Environment also has organizations.
 
 An organization's policy can only tighten the Environment's. Never change the Environment's settings to do something the user asked for one organization.

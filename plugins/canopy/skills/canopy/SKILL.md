@@ -37,6 +37,8 @@ Before writing any sign-in code, settle two questions with the user. Getting the
 
 Then the authorization model: is the Environment **flat**, a **hierarchy**, or does it use **organizations**? That decides what node each check names. See [references/access-models.md](references/access-models.md).
 
+**Plan.** Organizations, multi-factor authentication for end users, passkey sign-in and a third social provider in one Environment start on the Starter plan. On a Free Account, turning one on answers `403 plan_feature_unavailable` (a third provider, `409 plan_limit_exceeded`), and `data.required_plan` names the plan that lifts it: tell the user and stop, rather than building toward the feature. What is already on keeps working whatever the plan, and turning it off is always accepted.
+
 ## Rules that are never optional
 
 1. **Verify every token; never decode one.** Use `TokenVerifier` (or `CanopyTokenGuard`). A decoded but unverified token is an open door.

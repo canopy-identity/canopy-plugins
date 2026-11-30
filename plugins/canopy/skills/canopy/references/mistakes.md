@@ -36,7 +36,7 @@ A Direct API social sign-in returns to `return_url` with `error` when Canopy ref
 
 ## A WebAuthn flow built beside Canopy
 
-Registering passkeys and verifying assertions in the application (with `@simplewebauthn/server` or any other library), then looking the person up in Canopy, leaves the application holding no Canopy session and storing credentials of its own. Canopy already keeps the passkey as the identity's second factor and verifies it: run only the browser ceremony against Canopy's options (`/login/passkey/options` and `/verify`, [choosing.md](choosing.md)), or let the hosted page do it.
+Registering passkeys and verifying assertions in the application (with `@simplewebauthn/server` or any other library), then looking the person up in Canopy, leaves the application holding no Canopy session and storing credentials of its own. Canopy already keeps the identity's passkeys, as a second factor or to sign in with, and verifies them: run only the browser ceremony against Canopy's options (`/login/passkey/options` and `/verify`, [choosing.md](choosing.md)), or let the hosted page do it.
 
 ## The browser's `Origin` forwarded on the passkey calls
 
@@ -45,6 +45,10 @@ A backend that relays `POST /v1/identity/auth/login/passkey/options` and `/verif
 ## A passkey sign-in's refusal treated as a crash
 
 `POST /v1/identity/auth/login/passkey/options` and `/verify` refuse by code. Show the reason and offer the other ways in; never retry with the same `passkey_token`, and treat a dismissed browser prompt (`NotAllowedError`) as nothing to report. The codes: `403 auth.passkey_login_disabled` (the Environment has passkey sign-in off: read `passkey_login_enabled` from `GET /v1/identity/auth/config` and show no button), `401 auth.passkey_sign_in_expired` (the token was spent, expired after five minutes, or belongs to another Environment: start again from `options`), `401 auth.passkey_user_verification_required` (the authenticator did not check it was the person, so it cannot sign in alone), and `401 auth.invalid_credentials` (a passkey Canopy does not know, one bound to another relying party, or a signature that did not verify). An organization whose policy does not allow passkeys refuses with `403 organization.sign_in_method_not_allowed`.
+
+## Working around a plan refusal
+
+After `403 plan_feature_unavailable` or `409 plan_limit_exceeded`, retrying, calling another route, switching to another credential, or building the feature anyway gets nowhere: the Account's plan does not include it. Organizations, multi-factor authentication for end users, passkey sign-in and a third social provider in one Environment start on Starter. Stop, tell the person which plan lifts it (`data.required_plan`), and let them decide. An end user is answered `403 auth.not_available` instead, which names no plan on purpose: show it as not available, and never tell the application's own users which plan the Account is on.
 
 ## An account key in a running backend or a browser
 

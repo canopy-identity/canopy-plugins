@@ -138,15 +138,15 @@ export class DealActionsComponent {
 
 ## The embedded sign-in form
 
-`<canopy-sign-in-form>` (`CanopySignInFormComponent`, standalone) draws Canopy's sign-in and sign-up screens in your page through the Direct API. It does not need `provideCanopy`; when the app also has one, pass `resume: false` for the form's page, or `provideCanopy` sends the visitor to Canopy's hosted sign-in first.
+`<canopy-sign-in-form>` (`CanopySignInFormComponent`, standalone, from `@canopy-io/angular/sign-in-form`; the main entry no longer exports it) draws Canopy's sign-in and sign-up screens in your page through the Direct API. It does not need `provideCanopy`; when the app also has one, pass `resume: false` for the form's page, or `provideCanopy` sends the visitor to Canopy's hosted sign-in first.
 
 ```ts
 import { Component, signal } from "@angular/core";
 import {
-  CanopySignInFormComponent,
   createCanopyDirectClient,
   type DirectSessionSnapshot,
 } from "@canopy-io/angular";
+import { CanopySignInFormComponent } from "@canopy-io/angular/sign-in-form";
 
 // Once, outside Angular: the rest of the app reads the session here.
 const direct = createCanopyDirectClient({
@@ -174,7 +174,8 @@ export class SignInPage {
 
   constructor() {
     direct.subscribe(() => this.session.set(direct.getSnapshot()));
-    // Restores a session on a reload, after the form has mounted.
+    // Restores a session on a reload and gets the result of a social or SSO
+    // return. The form shares this run, whichever of the two asks first.
     direct
       .start()
       .then((result) => this.done.set(result.status === "signed-in"))
@@ -183,8 +184,47 @@ export class SignInPage {
 }
 ```
 
-- Inputs: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen`, `appearance`, `returnUrl`; outputs `(signedIn)` and `(screenChange)`, which run change detection with or without zone.js. Change detection with the same inputs sends nothing.
+- Inputs: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen`, `organization` (an organization's id to sign straight into), `appearance`, `returnUrl`; outputs `(signedIn)` and `(screenChange)`, which run change detection with or without zone.js. Change detection with the same inputs sends nothing; a new `organization` mounts the form again.
 - `CanopyAuth`, `CanopyPermissions`, the guard and the interceptor read the Hosted Login session, not this one: call your API with `await direct.getAccessToken()`. Your API verifies it with the Environment's id as `audience`.
+- When the Environment's **Auth email links land on** is the app's origin, add routes for `verify-email`, `reset-password` and `accept-invite` that render the same form, with no `canopyAuthGuard`: it finishes the emailed link, and accepts an invitation ([choosing.md](choosing.md), "The embedded sign-in form").
+
+## The embedded account form
+
+`<canopy-account-form>` (`CanopyAccountFormComponent`, standalone, from `@canopy-io/angular/account-form`) draws Canopy's hosted security page in your page for the person signed in with the same Direct API client: profile, password, email, sessions, second factors, passkeys, recovery codes and linked social accounts. Put it on the app's account route without `canopyAuthGuard`, which reads the Hosted Login session. It serves only a Direct API session: an app that signs in with Hosted Login links to Canopy's hosted security page instead.
+
+```ts
+import { Component, inject } from "@angular/core";
+import { Router } from "@angular/router";
+import type { CanopyDirectClient } from "@canopy-io/angular";
+import { CanopyAccountFormComponent } from "@canopy-io/angular/account-form";
+
+// The one client the sign-in page signs in with, created once outside Angular.
+declare const direct: CanopyDirectClient;
+
+@Component({
+  selector: "app-account",
+  imports: [CanopyAccountFormComponent],
+  template: `<canopy-account-form
+    [client]="direct"
+    (sessionEnded)="ended()"
+  />`,
+})
+export class AccountPage {
+  readonly direct = direct;
+  readonly #router = inject(Router);
+
+  /**
+   * No session, or it just ended (signing out everywhere included). The form
+   * says so and has no sign-in button: the page offers the way back.
+   */
+  ended(): void {
+    void this.#router.navigate(["/sign-in"]);
+  }
+}
+```
+
+- Inputs: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen` (`"security"` or `"profile"`), `appearance`, `returnUrl` (where linking a social account comes back to: one of the Environment's **Redirect URLs**); outputs `(sessionEnded)` (with `{ reason }`, `"ended"` or `"signed-out-everywhere"`) and `(screenChange)`.
+- The form calls `direct.start()` itself once it has mounted, which also finishes a social account link the page came back from, so the account page does not call it. A `start()` run before the form mounts claims the link, but the form then opens without saying whether it was made.
 
 ## Organizations
 

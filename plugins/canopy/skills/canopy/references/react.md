@@ -77,11 +77,12 @@ export function Header() {
 
 ## The embedded sign-in form
 
-`<SignInForm>` draws Canopy's sign-in and sign-up screens in your page through the Direct API, with no redirect. It does not need `<CanopyProvider>`, and must not sit inside one: the provider would send the visitor to Canopy's hosted sign-in first.
+`<SignInForm>`, from `@canopy-io/react/sign-in-form` (not the main entry, which no longer exports it), draws Canopy's sign-in and sign-up screens in your page through the Direct API, with no redirect. It does not need `<CanopyProvider>`, and must not sit inside one: the provider would send the visitor to Canopy's hosted sign-in first.
 
 ```tsx
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { createCanopyDirectClient, SignInForm } from "@canopy-io/react";
+import { createCanopyDirectClient } from "@canopy-io/react";
+import { SignInForm } from "@canopy-io/react/sign-in-form";
 
 // Once, outside React: the rest of the app reads the session here.
 const direct = createCanopyDirectClient({
@@ -123,8 +124,38 @@ export function SignInPage({ onDone }: { onDone: () => void }) {
 }
 ```
 
-- Props: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen` (`"sign-in"` or `"sign-up"`), `appearance` (published `--hp-*` tokens), `returnUrl`, `onSignedIn`, `onScreenChange`, and `className`, `style`, `id`, `fallback`. Rendering again with the same props sends nothing.
+- Props: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen` (`"sign-in"` or `"sign-up"`), `organization` (an organization's id to sign straight into), `appearance` (published `--hp-*` tokens), `returnUrl`, `onSignedIn`, `onScreenChange`, and `className`, `style`, `id`, `fallback`. Rendering again with the same props sends nothing; a new `organization` mounts the form again.
 - The hooks read the Hosted Login provider, not this session: read it from `direct`, and call your API with `await direct.getAccessToken()`. Your API verifies it with the Environment's id as `audience`.
+- When the Environment's **Auth email links land on** is the app's origin, route `/verify-email`, `/reset-password` and `/accept-invite` to a page that renders the same form, outside any sign-in guard: it finishes the emailed link, and accepts an invitation ([choosing.md](choosing.md), "The embedded sign-in form").
+
+## The embedded account form
+
+`<AccountForm>`, from `@canopy-io/react/account-form`, draws Canopy's hosted security page in your page for the person signed in with the same Direct API client: profile, password, email, sessions, second factors, passkeys, recovery codes and linked social accounts. Render it on the app's account route, outside `<CanopyProvider>` and any `<RequireAuth>`, which read the Hosted Login session. It serves only a Direct API session: an app that signs in with Hosted Login links to Canopy's hosted security page instead.
+
+```tsx
+import type { CanopyDirectClient } from "@canopy-io/react";
+import { AccountForm } from "@canopy-io/react/account-form";
+
+// The one client the sign-in page signs in with, created once outside React.
+declare const direct: CanopyDirectClient;
+declare function navigate(to: string): void;
+
+export function AccountPage() {
+  return (
+    <AccountForm
+      client={direct}
+      fallback={<p>Loading</p>}
+      // No session, or it just ended (signing out everywhere included). The
+      // form says so and has no sign-in button: the page offers the way back.
+      onSessionEnded={() => navigate("/sign-in")}
+    />
+  );
+}
+```
+
+- Props: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen` (`"security"` or `"profile"`), `appearance`, `returnUrl` (where linking a social account comes back to: one of the Environment's **Redirect URLs**), `onSessionEnded` (with `{ reason }`, `"ended"` or `"signed-out-everywhere"`), `onScreenChange`, and `className`, `style`, `id`, `fallback`.
+- The form calls `direct.start()` itself, which also finishes a social account link the page came back from. If the page calls `start()` too, call it in an effect, after the form has mounted.
+- A rename or a new address made in the form reaches `direct.getIdentity()` and the snapshot with no request of their own.
 
 ## Calling your API
 

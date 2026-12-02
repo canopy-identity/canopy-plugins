@@ -38,6 +38,8 @@ export const config = {
 - On Next.js 15.5 the file is `middleware.ts`, and `config` adds `runtime: "nodejs"`. The package does not run on the edge runtime.
 - The proxy answers `/auth/sign-in`, `/auth/callback` and `/auth/sign-out` itself; the app writes no route for them. Link to them: `<a href="/auth/sign-in?returnTo=/reports">` and `<a href="/auth/sign-out">`. `returnTo` is only ever a path on this site.
 - On every other request it opens the cookie and reads the access token's expiry. That sends nothing to Canopy. Shortly before the token expires it refreshes, once for all the requests of a page that arrive together. Requests on other instances that refresh at the same moment are all answered with the same new refresh token, so none signs the person out: never add a lock or a shared store for refreshes.
+- Only Canopy refusing the refresh token ends a session. A `429`, a server error or a timeout keeps the cookies: the request goes on with the access token while it is valid, and once it has expired a protected page is answered `429` with `Retry-After`, or `502`, and the next request tries again. Do not sign the person out yourself on a failed refresh. `CanopySessionError` carries `refusesSession`, `status` and `retryAfter`.
+- The proxy forwards the browser's address to Canopy, which records and rate-limits each person by it. It reads `X-Forwarded-For` from the right: `trustedProxyHops` (default `1`) is how many of your own proxies add to the header. Vercel, or one reverse proxy or load balancer that appends to it: `1`; a CDN in front of such a proxy: `2`. Set too high, a caller writes their own address; too low, everyone shares one proxy's address. A host that provides the address another way passes `clientAddress: (request) => …` instead.
 - `scopes` defaults to `openid`, `profile` and `email`. Add `"permissions"` only when the OAuth client's **Scopes** include it: a client created with the defaults refuses it with `invalid_scope`, and every sign-in fails. With it, checks with no node cost no request.
 
 ## Who is signed in, and what they may do
@@ -109,7 +111,7 @@ export async function listDeals(): Promise<unknown> {
 
 ## Signing in on your own page
 
-`<SignInForm>` from `@canopy-io/nextjs/client` draws Canopy's sign-in and sign-up screens in a page of the app. Its calls go to the proxy's `/auth/direct`, which signs the person in as your server and seals the session into the same cookie: no token reaches the browser, and `auth()` works as after Hosted Login.
+`<SignInForm>` from `@canopy-io/nextjs/sign-in-form` draws Canopy's sign-in and sign-up screens in a page of the app. Its calls go to the proxy's `/auth/direct`, which signs the person in as your server and seals the session into the same cookie: no token reaches the browser, and `auth()` works as after Hosted Login.
 
 - Set `CANOPY_PUBLISHABLE_KEY` (the Environment's **Web** key) and `CANOPY_API_KEY` (a secret key of the same Environment) beside the variables above; `CANOPY_CLIENT_ID` and `CANOPY_CLIENT_SECRET` are needed only if the app also uses Hosted Login. On a custom auth domain, whose issuer names no Environment, add `CANOPY_ENVIRONMENT_ID`.
 - Add the app's origin to **Allowed web origins**: the form reads the Environment's configuration, words and CSS from Canopy in the browser.
@@ -118,7 +120,7 @@ export async function listDeals(): Promise<unknown> {
 ```tsx
 // app/sign-in/page.tsx, a server component
 import { signInFormProps } from "@canopy-io/nextjs";
-import { SignInForm } from "@canopy-io/nextjs/client";
+import { SignInForm } from "@canopy-io/nextjs/sign-in-form";
 
 export default async function SignInPage({
   searchParams,
@@ -127,11 +129,57 @@ export default async function SignInPage({
 }) {
   const { returnTo } = await searchParams;
 
-  return <SignInForm {...signInFormProps()} returnTo={returnTo ?? "/"} />;
+  return <SignInForm {...await signInFormProps()} returnTo={returnTo ?? "/"} />;
 }
 ```
 
-`signInFormProps()` hands the form the publishable key, Canopy's origin and the proxy's route, never a secret. After a sign-in the form goes to `returnTo`, a path on the app's site, and refreshes the route so server components render signed in.
+`signInFormProps()` is async: always `{...await signInFormProps()}`. It hands the form the publishable key, Canopy's origin, the proxy's route and who the session cookie names (`identity`), never a token or a secret. After a sign-in the form goes to `returnTo`, a path on the app's site, and refreshes the route so server components render signed in.
+
+- `organization` (an organization's id) signs straight into it; `returnUrl` is where a social or SSO sign-in comes back to, one of the Environment's **Redirect URLs**.
+- The proxy also forwards the form's invitation and emailed-link calls. When the Environment's **Auth email links land on** is the app's origin, render the same form at `app/verify-email/page.tsx`, `app/reset-password/page.tsx` and `app/accept-invite/page.tsx`, outside `protect`, before changing that setting. An invitation is accepted with the session cookie's person when they are the one invited, and someone signed in as another person is offered **Sign out**.
+
+## The account page
+
+`<AccountForm>` from `@canopy-io/nextjs/account-form`, with `accountFormProps()` from `@canopy-io/nextjs`, draws Canopy's hosted security page in a page of the app for the person the session cookie names: profile, password, email, sessions, second factors, passkeys, recovery codes and linked social accounts. Its calls go through the same `/auth/direct` route, which adds the session's token and keeps the step-up proof in its own cookie, so neither reaches the browser.
+
+It serves only a session the embedded sign-in form opened. For a person signed in through Hosted Login, `accountFormProps()` throws `CanopyConfigError` and the proxy refuses the account calls with `403 hosted_session`: link that person to Canopy's hosted security page instead. Add the page to `protect`, and to **Redirect URLs** to offer linking social accounts. Signing out everywhere from the form clears the session cookie.
+
+```tsx
+// app/account/account-panel.tsx
+"use client";
+
+import type { AccountFormConfig } from "@canopy-io/nextjs";
+import { AccountForm } from "@canopy-io/nextjs/account-form";
+import { useRouter } from "next/navigation";
+
+// A client component, so the page can react when the session ends: the form
+// says so, has no sign-in button and does not navigate.
+export function AccountPanel(props: AccountFormConfig) {
+  const router = useRouter();
+
+  return (
+    <AccountForm
+      {...props}
+      onSessionEnded={() => router.push("/sign-in?returnTo=/account")}
+    />
+  );
+}
+```
+
+```tsx
+// app/account/page.tsx, a server component
+import { accountFormProps, type AccountFormConfig } from "@canopy-io/nextjs";
+import type { ReactNode } from "react";
+
+// The client component above, from ./account-panel.
+declare function AccountPanel(props: AccountFormConfig): ReactNode;
+
+export default async function AccountPage() {
+  return <AccountPanel {...await accountFormProps()} />;
+}
+```
+
+`accountFormProps()` is async, and hands the form the same values as `signInFormProps()`. `<AccountForm>` also takes `language`, `initialScreen` (`"security"` or `"profile"`), `appearance`, `returnUrl`, `onScreenChange`, `fallback` and `className`.
 
 ## Client components
 
@@ -178,10 +226,19 @@ export function Avatar() {
 - `clientSession` hands a client component who is signed in and the organization, and no token. The client entry sends no request.
 - A permission answer reaches a client component as a prop, decided by `can()` in the server component that renders it. Never add `@canopy-io/react` or `@canopy-io/browser` to a Next.js app that uses this package: it would start a second, browser-side sign-in.
 
+## Upgrading from 0.2
+
+- `<SignInForm>` moved from `@canopy-io/nextjs/client` to `@canopy-io/nextjs/sign-in-form`; `CanopySessionProvider` and `useCanopySession` stay on `@canopy-io/nextjs/client`.
+- `signInFormProps()` is async: `{...await signInFormProps()}`.
+- Every cookie the package sets is renamed and resealed, with the `__Host-` prefix over HTTPS (`__Host-canopy_session.0` and on). Cookies under the old names are not read, so everyone signs in once more after the upgrade, and a remembered device asks for its second factor again. Tell the user before releasing it.
+- Set `trustedProxyHops` when more than one proxy of yours adds to `X-Forwarded-For` (see "The proxy").
+
 ## Mistakes specific to Next.js
 
 - **A secret in a `NEXT_PUBLIC_` variable.** `CANOPY_CLIENT_SECRET`, `CANOPY_SECRET` and `CANOPY_API_KEY` stay server-only.
 - **A protected page with no check of its own.** `protect` turns signed-out visitors away; a page or action that needs a permission still calls `can()` for it.
 - **A `TokenVerifier` or `LocalAuthorizer` created per request beside `auth()`.** The package keeps one of each for the process; a new one per request reads the signing keys and the grants every time.
 - **The edge runtime.** The package needs Node.js; on Next.js 15.5 set `runtime: "nodejs"` in `middleware.ts`.
+- **`signInFormProps()` without `await`.** It is async; spreading the promise hands the form nothing it needs.
+- **The account form for a Hosted Login session.** `accountFormProps()` throws for one; link that person to Canopy's hosted security page.
 - **On a serverless host, a cold instance for every page.** Each cold start reads the grants in full again; keep instances warm when pages check permissions at nodes.

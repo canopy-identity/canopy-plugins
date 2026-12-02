@@ -154,7 +154,7 @@ The guard and `LocalAuthorizer` read grant roots (`identity.view`) and the hiera
 
 ## The embedded form behind the Hosted Login provider
 
-Rendering `<SignInForm>` inside `<CanopyProvider>`, or `<canopy-sign-in-form>` on a page `provideCanopy` resumes, sends every visitor to Canopy's hosted sign-in first. Put the form's page outside the provider, or pass `resume: false`, and read its session from the Direct API client, not from `useAuth()` or `CanopyAuth`.
+Rendering `<SignInForm>` or `<AccountForm>` inside `<CanopyProvider>`, or `<canopy-sign-in-form>` or `<canopy-account-form>` on a page `provideCanopy` resumes, sends every visitor to Canopy's hosted sign-in first. Put the form's page outside the provider, or pass `resume: false`, and read its session from the Direct API client, not from `useAuth()` or `CanopyAuth`.
 
 ## The embedded form swapped out on the session
 
@@ -163,6 +163,26 @@ Hiding the form as soon as the Direct API client reads signed in. When a person 
 ## The embedded form's Direct API on another site
 
 A `baseUrl` on a different site from the page answers `cross_site_cookie`, or signs in once and ends the session on the next reload: the browser drops the refresh cookie as third-party. Serve the Direct API from a custom auth domain on the page's site, or a same-site proxy. In Next.js, the package's own proxy does this.
+
+## Emailed links sent to the app before its pages exist
+
+Setting the Environment's **Auth email links land on** to the app's origin sends every verification, password-reset and invitation email that names no OAuth client to `/verify-email`, `/reset-password` and `/accept-invite` there. Render the embedded sign-in form on all three, outside any sign-in guard, before changing the setting, or every such link lands on a page that does not exist.
+
+## Account screens built by hand beside the account form
+
+A profile page, a password change, second-factor setup, a sessions list or linked accounts written by hand against `/v1/identity/auth/*` for a Direct API app re-does what the embedded account form does: the step-up before each change, recovery codes after a first factor, passkey ceremonies, and leaving out what the person may not do. Render `mountAccount`, `<AccountForm>` or `<canopy-account-form>` ([choosing.md](choosing.md), "The embedded account form"). When the screens must be the app's own, use the Direct API client's account methods, which hold the step-up proof in memory and send it only where it is read; never keep a step-up token in `localStorage`, `sessionStorage` or a cookie of your own.
+
+## The account form for a Hosted Login session
+
+The account form acts only for a session the Direct API opened, on the same Direct API client. In Next.js a Hosted Login session makes `accountFormProps()` throw `CanopyConfigError` and the proxy answer the form's calls with `403 hosted_session`; elsewhere the form takes only a Direct API client, never the Hosted Login one. A passkey or security key added through it is bound to the app's domain, which the hosted pages cannot use. Link a person signed in through Hosted Login to Canopy's hosted security page instead. For the same reason, do not guard the account form's route with `<RequireAuth>` or `canopyAuthGuard`: they read the Hosted Login session and send a Direct API user to the hosted sign-in.
+
+## The account form's end of session left unhandled
+
+With no session, or once it ends (signing out everywhere with **Sign out this device too** included), the account form says so, has no sign-in button and does not navigate. Without `onSessionEnded` (`(sessionEnded)` in Angular, or the `canopy-account:session-ended` event) the person is left on a dead page. Send them to sign in from that callback.
+
+## `start()` called before the account form mounts
+
+On the page a social account link comes back to, the Direct API client's `start()` takes the return out of the address and claims the link. Called before the form mounts, the link is still made but the form opens without saying so, or why it was refused. Mount the form first and let it call `start()`, or call `start()` after it.
 
 ## A Next.js app signing in from the browser
 

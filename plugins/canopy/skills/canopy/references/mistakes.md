@@ -80,7 +80,7 @@ An agent that acts for a signed-in person with that person's access token holds 
 
 ## Treating "could not decide" as "denied", or as "allowed"
 
-Catching every authorization error and returning `403` hides an outage and a misconfiguration behind what looks like policy. Catching and allowing is worse. Map them apart: `403` denied, `503` Canopy unreachable, `500` broken integration. See the `statusFor` function in [express.md](express.md).
+Catching every authorization error and returning `403` hides an outage and a misconfiguration behind what looks like policy. Catching and allowing is worse. Map them apart: `403` denied, `503` Canopy unreachable, `500` broken integration. `authorizationErrorStatus` gives the status ([express.md](express.md)).
 
 ## A fresh verifier or authorizer per request
 
@@ -97,6 +97,10 @@ A guard is only as narrow as the node it checks. Checking at the organization, t
 ## A node or organization taken from the caller
 
 A `node_id` or `org_id` read from a query string, header or request body lets the caller pick where their check runs. Take the organization from the verified token, and the node from the route plus your own records.
+
+## A staff refusal treated as a bug
+
+`staff_entry_refused` (`403 authorization.denied` with `denial_reason` `STAFF_ENTRY_REFUSED` from the API) is the organization's own decision: it has turned staff access off, so a role at the Environment root grants nothing inside it. Re-checking with `scope: "app_wide"`, assigning the person a role inside the organization from code, or retrying gets around the customer's choice. Show that the organization has turned staff access off, naming `organization_id`, and stop. A `@canopy-io/node` older than 0.29.0 (`@canopy-io/nestjs` older than 0.10.0) does not know the authorization model that describes the refusal, and fails closed with a `500` (`authorizer.model_version_unknown`) for anyone holding a role at the Environment root while an organization of the Environment refuses staff: upgrade it.
 
 ## A secret in the browser
 

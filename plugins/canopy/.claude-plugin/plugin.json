@@ -1,9 +1,9 @@
 {
   "name": "canopy",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "Integrate Canopy authentication and hierarchical authorization into an application, administer a Canopy Account, and match Canopy's hosted pages to your design, through Canopy's MCP servers.",
   "author": {
-    "name": "Canopy Identity Inc."
+    "name": "Canopy IO"
   },
   "homepage": "https://canopy-io.com/docs/ai-integration",
   "repository": "https://github.com/canopy-identity/canopy-plugins",

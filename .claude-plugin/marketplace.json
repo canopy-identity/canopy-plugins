@@ -1,7 +1,7 @@
 {
   "name": "canopy",
   "owner": {
-    "name": "Canopy Identity Inc."
+    "name": "Canopy IO"
   },
   "description": "Canopy's plugins for Claude Code: integrating Canopy into an application, and working with a Canopy Account.",
   "plugins": [

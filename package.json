@@ -3,7 +3,7 @@
   "private": true,
   "description": "Canopy's plugins for Claude Code.",
   "license": "MIT",
-  "author": "Canopy Identity Inc.",
+  "author": "Canopy IO",
   "homepage": "https://github.com/canopy-identity/canopy-plugins#readme",
   "repository": {
     "type": "git",

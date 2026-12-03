@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+The plugin's author, the marketplace's owner and the licence's copyright holder are named Canopy IO. Nothing in the skills or commands changes.
+
 ## 0.13.0
 
 The skill teaches an organization's refusal of staff as a permission rule. Inside an organization that refuses staff, only a grant at the organization or beneath it counts, for everyone, members included: `references/access-models.md` names it as the exception to a root grant's reach, with the refusal it answers (`staff_entry_refused` with `organization_id` locally, `403 authorization.denied` with `STAFF_ENTRY_REFUSED` from the API), and says to show it rather than retry or work around it. `node.md` gives the whole decision, `{ allowed, reason, deny_id, organization_id }`, with `deny_id` naming the deny that refused, the reasons `staff_entry_refused` and `acting_client_not_granted`, the guard's own refusals the hooks hear (`identity_missing`, `org_missing`, `identity_unknown`), `excludedRoots` cutting out refusing organizations, `holdsAnywhereUnder` inside one, `applyEvent` on `organization.staff_entry.changed`, and the 0.29.0 floor below which staff fail closed with `authorizer.model_version_unknown`. `nestjs.md` lists every `403` the guard gives and the reason each reaches `onDecision` / `onDenied` with, the model-version `500`, the refusal on `scope: "org"` routes, and a section for a node stored on a database row: inject `CANOPY_AUTHORIZER`, call `evaluate` after loading the row, and map an undecided check with `authorizationErrorStatus`. `mistakes.md` names a staff refusal treated as a bug, and `mistakes.md` and `express.md` name `authorizationErrorStatus` where they named a `statusFor` function the skill does not have. The skill's code compiles against `@canopy-io/node` 0.29.0, `@canopy-io/nestjs` 0.10.0, `@canopy-io/browser` 0.7.1, `@canopy-io/nextjs` 0.3.1, and `@canopy-io/react` and `@canopy-io/angular` 0.3.0.

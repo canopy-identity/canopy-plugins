@@ -7,7 +7,20 @@ npm install
 npm run verify
 ```
 
-`verify` checks formatting, that the plugin's version has a changelog entry, that every TypeScript block in the skills compiles against the published SDK packages pinned in `package.json`, that every account MCP tool a skill or command names is an operation in Canopy's published API spec, and that the branding skill's CSS reference matches the tokens and classes Canopy publishes.
+`verify` checks formatting, that the plugin's version has a changelog entry, that every TypeScript block in the skills compiles against the published SDK packages pinned in `package.json`, that every mobile SDK version the skills name is the one pinned in `mobile-pins.json`, that every account MCP tool a skill or command names is an operation in Canopy's published API spec, and that the branding skill's CSS reference matches the tokens and classes Canopy publishes.
+
+## The mobile blocks
+
+Every Swift, Kotlin and Dart block in the skills compiles against the released mobile SDK pinned in `mobile-pins.json`. The checks need each platform's toolchain, so `verify` leaves them out; CI runs them on every pull request that changes a skill, the pins, the check or its workflow, on every push to `main` and `development`, and before every release.
+
+```bash
+npm run check:skill:swift    # macOS with Xcode: swift build against canopy-ios
+npm run check:skill:kotlin   # JDK 17 or later (JAVA_HOME) and the Android SDK (ANDROID_HOME): Gradle against canopy-android
+npm run check:skill:dart     # Flutter 3.50.1 on PATH: flutter analyze against canopy_flutter
+npm run check:skill:mobile   # all three
+```
+
+Each check generates a project into `.skill-snippets-mobile` (git-ignored, kept between runs for its caches), one file per block. Swift builds with warnings as errors in Swift 6 language mode at the SDK's own minimum platforms; Kotlin compiles an Android library with warnings as errors, with the Android Gradle plugin, Kotlin and compileSdk that `canopy-android` builds with, through the Gradle wrapper in `scripts/mobile/android`; Dart analyzes with `flutter_lints` and fails on any issue, an info included. An error points at the markdown line it came from.
 
 ## Branches and releases
 
@@ -19,3 +32,5 @@ npm run verify
 ## When the SDK releases
 
 When `@canopy-io/node`, `@canopy-io/nestjs` or `@canopy-io/browser` releases a version the skill should use, raise its pin in `package.json` in the same pull request as the skill change, so `check:skill` compiles against it.
+
+When `canopy-ios`, `canopy-android` or `canopy_flutter` releases a version the skill should use, raise its pin in `mobile-pins.json` and every version the references name in the same pull request as the skill change; `check:skill:pins` fails until they agree.

@@ -15,7 +15,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The mobile skill blocks compile against the pinned SDKs before anything
+  # is tagged; verify below runs the rest of the checks.
+  mobile:
+    name: Mobile skill blocks
+    uses: ./.github/workflows/skill-mobile.yml
+
   release:
+    needs: mobile
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

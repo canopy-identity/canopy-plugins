@@ -1,0 +1,29 @@
+{
+  "sdks": {
+    "ios": {
+      "package": "https://github.com/canopy-identity/canopy-ios",
+      "product": "Canopy",
+      "version": "0.2.1"
+    },
+    "android": {
+      "artifact": "com.canopy-io:canopy-android",
+      "version": "0.2.0"
+    },
+    "flutter": {
+      "package": "canopy_flutter",
+      "version": "0.2.0"
+    }
+  },
+  "android": {
+    "agp": "9.4.1",
+    "kotlin": "2.5.0",
+    "compileSdk": 37,
+    "minSdk": 24,
+    "activityCompose": "1.13.0",
+    "composeUi": "1.12.1",
+    "material3": "1.5.0"
+  },
+  "flutter": {
+    "flutterLints": "6.0.0"
+  }
+}

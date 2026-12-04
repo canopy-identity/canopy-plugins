@@ -18,7 +18,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideRouter(routes),
     provideCanopy({
-      issuer: "https://canopy-io.com/environments/<environment_id>",
+      issuer: "https://auth.canopy-io.com/environments/<environment_id>",
       clientId: "<public client_id>",
       redirectUri: `${location.origin}/callback`,
       postLogoutRedirectUri: `${location.origin}/`,

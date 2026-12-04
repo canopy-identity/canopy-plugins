@@ -3,7 +3,7 @@
   "private": true,
   "description": "Canopy's plugins for Claude Code.",
   "license": "MIT",
-  "author": "Canopy Identity Inc.",
+  "author": "Canopy IO",
   "homepage": "https://github.com/canopy-identity/canopy-plugins#readme",
   "repository": {
     "type": "git",
@@ -13,10 +13,15 @@
   "scripts": {
     "prepare": "husky",
     "check:skill": "node scripts/check-skill-snippets.mjs",
+    "check:skill:pins": "node scripts/check-skill-mobile.mjs pins",
+    "check:skill:swift": "node scripts/check-skill-mobile.mjs swift",
+    "check:skill:kotlin": "node scripts/check-skill-mobile.mjs kotlin",
+    "check:skill:dart": "node scripts/check-skill-mobile.mjs dart",
+    "check:skill:mobile": "npm run check:skill:swift && npm run check:skill:kotlin && npm run check:skill:dart",
     "check:release": "node scripts/check-release.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify": "npm run format:check && npm run check:release && npm run check:skill && npm run check:account-tools && npm run check:hosted-css",
+    "verify": "npm run format:check && npm run check:release && npm run check:skill && npm run check:skill:pins && npm run check:account-tools && npm run check:hosted-css",
     "check:account-tools": "node scripts/check-account-tools.mjs",
     "check:hosted-css": "node scripts/check-hosted-css.mjs"
   },

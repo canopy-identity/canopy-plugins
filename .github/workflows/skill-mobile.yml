@@ -1,0 +1,134 @@
+name: Mobile skill blocks
+
+# Every Swift, Kotlin and Dart block in the skills compiles against the
+# released mobile SDK pinned in mobile-pins.json
+# (scripts/check-skill-mobile.mjs). Called by ci.yml on every push and pull
+# request, and by release.yml before a release is tagged.
+#
+# On a pull request the three checks run only when something they read
+# changed. On a push to main or development, and on a release, they always
+# run.
+on:
+  workflow_call:
+
+# Read-only: the jobs check out and compile; they write nothing back.
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Decide what runs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+
+      - name: Did a skill, the pins, the check or its workflow change?
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "$EVENT: every mobile check runs."
+            exit 0
+          fi
+
+          watched='^(plugins/canopy/skills/canopy/.*\.md|mobile-pins\.json|package\.json|scripts/check-skill-mobile\.mjs|scripts/mobile/.*|\.github/workflows/(ci|release|skill-mobile)\.yml)$'
+
+          if git diff --name-only "$BASE...$HEAD" | grep -qE "$watched"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "A file the mobile checks read changed: they run."
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing the mobile checks read changed: they are skipped."
+          fi
+
+  swift:
+    name: Swift blocks against canopy-ios
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    # The runner image and Xcode canopy-ios's own CI builds with, pinned so a
+    # new image never changes the toolchain under a pull request.
+    runs-on: macos-26
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.0
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      # Generates a Swift package depending on canopy-ios at the pinned
+      # version, one target per block, and runs `swift build`.
+      - run: npm run check:skill:swift
+
+  kotlin:
+    name: Kotlin blocks against canopy-android
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    # The image canopy-android's own CI builds with: it carries the Android
+    # SDK with the platform (android-37.0) the generated project compiles
+    # against.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.0
+
+      # The JDK canopy-android's CI runs Gradle on.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21.0.13+9"
+
+      # Caches Gradle's downloads between runs, and checks that the committed
+      # scripts/mobile/android wrapper jar is a genuine Gradle release before
+      # anything runs it.
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Generates an Android library depending on canopy-android at the
+      # pinned version, one file per block, and runs compileDebugKotlin.
+      - run: npm run check:skill:kotlin
+
+  dart:
+    name: Dart blocks against canopy_flutter
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.0
+
+      # The Flutter canopy-flutter's own CI pins.
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      - name: Toolchain
+        run: flutter --version
+
+      # Generates a Flutter package depending on canopy_flutter at the pinned
+      # version, one file per block, and runs `flutter analyze`, failing on
+      # any issue, an info included.
+      - run: npm run check:skill:dart

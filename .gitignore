@@ -4,3 +4,6 @@ node_modules
 
 # Written and removed by scripts/check-skill-snippets.mjs.
 .skill-snippets
+
+# Written by scripts/check-skill-mobile.mjs, kept between runs for its caches.
+.skill-snippets-mobile

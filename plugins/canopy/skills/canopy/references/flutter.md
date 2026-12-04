@@ -17,7 +17,7 @@ In `pubspec.yaml`, at an exact version:
 
 ```yaml
 dependencies:
-  canopy_flutter: 0.2.0
+  canopy_flutter: 0.2.1
 ```
 
 **Android.** In `android/app/build.gradle.kts`, compile against API level 37 (it changes neither `minSdk` nor `targetSdk`), build with Kotlin 2.3 or later, and set the `canopyRedirectScheme` manifest placeholder to the scheme of the redirect address. The Android SDK's manifest, merged into the app's, declares the activity that receives every address on that scheme, and the build fails at manifest merging when the placeholder is not set:

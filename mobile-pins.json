@@ -3,7 +3,7 @@
     "ios": {
       "package": "https://github.com/canopy-identity/canopy-ios",
       "product": "Canopy",
-      "version": "0.2.1"
+      "version": "0.2.2"
     },
     "android": {
       "artifact": "com.canopy-io:canopy-android",
@@ -11,7 +11,7 @@
     },
     "flutter": {
       "package": "canopy_flutter",
-      "version": "0.2.0"
+      "version": "0.2.1"
     }
   },
   "android": {

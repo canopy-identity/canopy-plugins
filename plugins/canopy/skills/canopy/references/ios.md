@@ -6,9 +6,8 @@ iOS 15 or later, Swift 6 (Xcode 16 or later). The package has no dependencies.
 
 ## Set up, once per Environment
 
-1. In the Developer Console, open **Access Control → Integrations → OAuth Clients** and click **Register OAuth Client**. Set **Client Type** to **Public** (it cannot change later) and give it a **Name**, such as `iOS app`. Under **Redirect URIs**, type the app's redirect address and click **Add URI**, then click **Register**. Copy the **Client ID**; a public client has no secret.
-2. Click the client's row to open its **OAuth Client Details** drawer, click **Edit client**, add the app's sign-out address under **Post-logout redirect URLs** with **Add URL**, and click **Save Changes**. Without one, sign-out still ends the person's Canopy session, but leaves them on Canopy's signed-out page to close the sheet themselves.
-3. The drawer's **Credentials** show the **Issuer** the app is configured with. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris` and `post_logout_redirect_uris` registers the same client in one call.
+1. In the Developer Console, open **Access Control → Integrations → OAuth Clients** and click **Register OAuth Client**. Set **Client Type** to **Public** (it cannot change later) and give it a **Name**, such as `iOS app`. Under **Redirect URIs**, type the app's redirect address and click **Add URI**. Under **Post-logout redirect URLs**, type the app's sign-out address and click **Add URL**: without one, sign-out still ends the person's Canopy session, but leaves them on Canopy's signed-out page to close the sheet themselves. Under **Scopes**, tick each scope the app will ask for beyond `profile` and `email`, which start ticked (`openid` is always included): `permissions` when the app passes it in `scopes`. A scope the client does not hold is refused with `invalid_scope` before the sign-in page opens. Click **Register** and copy the **Client ID**; a public client has no secret.
+2. Click the client's row: the **OAuth Client Details** drawer's **Credentials** show the **Issuer** the app is configured with, and **Edit client** changes the addresses and the scopes later. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris`, `post_logout_redirect_uris` and `scopes` registers the same client in one call.
 
 The addresses are matched exactly, with no wildcards:
 
@@ -20,7 +19,7 @@ The addresses are matched exactly, with no wildcards:
 Add the package by its repository address at an exact version. In Xcode, **File > Add Package Dependencies** with `https://github.com/canopy-identity/canopy-ios` and the **Exact Version** rule, then add the product `Canopy` to the app target. In a `Package.swift`:
 
 ```text
-.package(url: "https://github.com/canopy-identity/canopy-ios", exact: "0.2.1")
+.package(url: "https://github.com/canopy-identity/canopy-ios", exact: "0.2.2")
 
 .product(name: "Canopy", package: "canopy-ios")
 ```

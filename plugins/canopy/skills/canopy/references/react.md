@@ -16,7 +16,7 @@ declare function navigate(to: string, options: { replace: boolean }): void;
 export function Root({ children }: { children: ReactNode }) {
   return (
     <CanopyProvider
-      issuer="https://canopy-io.com/environments/<environment_id>"
+      issuer="https://auth.canopy-io.com/environments/<environment_id>"
       clientId="<public client_id>"
       redirectUri={`${location.origin}/callback`}
       postLogoutRedirectUri={`${location.origin}/`}

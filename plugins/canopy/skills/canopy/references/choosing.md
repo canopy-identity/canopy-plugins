@@ -49,7 +49,7 @@ The SDK also draws the hosted security page inside the app's own page, for the p
 Canopy renders sign-in, MFA and SSO. The application is an OAuth client, of one of two types chosen at registration and never changed:
 
 - **Confidential** (the default): a backend holds the client secret and exchanges the code. Use it whenever the app has a server, including a single-page app with a backend for frontend.
-- **Public**: a single-page app with no backend, or a mobile or desktop app. No secret: it sends its `client_id` alone (`token_endpoint_auth_method: none`), and PKCE binds the code to the browser. It may hold only the `authorization_code` and `refresh_token` grants. Its session ends a fixed time after sign-in (30 days by default) however often it refreshes. A browser app uses `@canopy-io/browser` ([spa.md](spa.md)), or `@canopy-io/react` in React ([react.md](react.md)) or `@canopy-io/angular` in Angular ([angular.md](angular.md)), and adds its origin to that Environment's own **Allowed web origins** (a public client calling `/oauth/token` from any other site is refused with `403 access_denied`); a native app opens the system browser and registers a custom-scheme (`com.example.app:/callback`) or loopback redirect URI.
+- **Public**: a single-page app with no backend, or a mobile or desktop app. No secret: it sends its `client_id` alone (`token_endpoint_auth_method: none`), and PKCE binds the code to the browser. It may hold only the `authorization_code` and `refresh_token` grants. Its session ends a fixed time after sign-in (30 days by default) however often it refreshes. A browser app uses `@canopy-io/browser` ([spa.md](spa.md)), or `@canopy-io/react` in React ([react.md](react.md)) or `@canopy-io/angular` in Angular ([angular.md](angular.md)), and adds its origin to that Environment's own **Allowed web origins** (a public client calling `/oauth/token` from any other site is refused with `403 access_denied`); a native app opens the system browser and registers a custom-scheme (`com.example.app:/callback`) or loopback redirect URI. A phone app uses Canopy's SDK for its platform ("Phone apps" below).
 
 For either:
 
@@ -64,6 +64,20 @@ For either:
 - Social providers the Environment enables appear as buttons on the hosted sign-in and sign-up pages, and the person links or unlinks them on the hosted security page. The application builds nothing for them; their tokens carry `amr` `["fed", "<provider>"]`.
 - Where the Environment turns passkey sign-in on, the hosted sign-in page offers **Sign in with a passkey** and passkey autofill on its email field. The application builds nothing for it; the tokens carry `amr` `["hwk", "mfa"]`.
 - The hosted pages and the emails they send wear the Environment's branding (`/api/v1/branding`, [node.md](node.md)). On a plan with hosted page customization, each web client can carry its own look over it (`branding` on the OAuth client), so two apps in one Environment sign people in under their own names. A machine client has no hosted pages and takes none.
+
+### Phone apps
+
+An installed app signs in through Hosted Login in the system browser (a browser sheet on iOS, a Custom Tab on Android), as a public client with PKCE, never in a web view the app controls. Each platform has an SDK that runs the whole flow, keeps the session in the platform's secure storage, refreshes it, signs out of both halves and batches permission checks:
+
+| The app                                   | Use                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| Native iOS (Swift, SwiftUI or UIKit)      | The Swift package `Canopy` from `canopy-ios` ([ios.md](ios.md))                    |
+| Native Android (Kotlin, Compose or views) | `com.canopy-io:canopy-android` from Maven Central ([android.md](android.md))       |
+| Flutter, on iOS and Android               | `canopy_flutter` from pub.dev ([flutter.md](flutter.md)), over the two native SDKs |
+
+- Register a **Public** OAuth client with the app's private-use scheme redirect address (`com.example.app:/callback`) and its sign-out address (`com.example.app:/signed-out`) under **Post-logout redirect URLs**. The app's API verifies its access tokens with `audience` set to that `client_id`.
+- An app none of the three covers runs the same flow with a standard OpenID Connect library, as a public client with PKCE in the system browser, following the single-page and mobile steps on the Hosted Login docs page.
+- An app that must draw its own sign-in form uses the Direct API with a publishable key whose **Used by** is **Native** (**Access Control → Integrations → Publishable Keys**, **Create Key**). It then handles the password itself, offers only the sign-in methods its own form builds, and stores the refresh token itself, in the Keychain or the Android Keystore ("Where the refresh token lives" below). Prefer Hosted Login through the SDK.
 
 ## Where the refresh token lives
 
@@ -115,3 +129,5 @@ Each Environment is its own issuer: `https://<api origin>/environments/<environm
 ## What a front-end permission check is for
 
 In a browser, `checkPermission` (`@canopy-io/browser`) `usePermission` or `<Can>` (`@canopy-io/react`), and `CanopyPermissions` or `*canopyCan` (`@canopy-io/angular`) decide what a page shows: a button the person cannot use is hidden. They never authorize. Anyone can change what their own browser runs, and an answer is held until the token is refreshed, so a permission removed meanwhile can leave a control showing for up to about 15 minutes. The backend verifies the token and checks the permission on every request ([node.md](node.md), [nestjs.md](nestjs.md)).
+
+On a phone the same holds for the mobile SDKs' `checkPermission` and `checkPermissions`, and Flutter's `CanopyCan`: they decide what a screen shows, and anyone can change what their own phone runs.

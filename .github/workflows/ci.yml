@@ -37,3 +37,10 @@ jobs:
       # The branding skill's CSS reference matches the published --hp-*
       # tokens and hp-* classes, both ways.
       - run: npm run check:hosted-css
+
+  # Every Swift, Kotlin and Dart block in the skills compiles against the
+  # released mobile SDKs pinned in mobile-pins.json. On a pull request, only
+  # when something those checks read changed.
+  mobile:
+    name: Mobile skill blocks
+    uses: ./.github/workflows/skill-mobile.yml

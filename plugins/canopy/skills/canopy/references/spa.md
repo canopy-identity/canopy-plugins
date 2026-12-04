@@ -19,7 +19,7 @@ declare function showSignedOut(): void;
 
 // The issuer is the Environment's (Console: Tenant → Tokens & Keys → Signing keys).
 const canopy = createCanopyBrowserClient({
-  issuer: "https://canopy-io.com/environments/<environment_id>",
+  issuer: "https://auth.canopy-io.com/environments/<environment_id>",
   clientId: "<public client_id>",
   redirectUri: `${location.origin}/callback`,
   postLogoutRedirectUri: `${location.origin}/`,
@@ -73,7 +73,7 @@ declare const exportButton: HTMLButtonElement;
 declare const teamId: string;
 
 const canopy = createCanopyBrowserClient({
-  issuer: "https://canopy-io.com/environments/<environment_id>",
+  issuer: "https://auth.canopy-io.com/environments/<environment_id>",
   clientId: "<public client_id>",
   redirectUri: `${location.origin}/callback`,
   // Only when this client is registered with the `permissions` scope; see
@@ -124,4 +124,4 @@ A public client's session ends a fixed time after sign-in, however often it refr
 - `CanopyAuthError`: Canopy answered with an error. Branch on `code`. A permission check refused for coming too often has `code` `rate_limited` and `retryAfterSeconds`; the client holds the failure and asks again only after that wait. `access_denied` from the token endpoint (`status` 403) means this Environment does not list the page's site under **Allowed web origins**. `needsSignIn` is true for `login_required` and `interaction_required`, the answers to a silent attempt that found no session or needs the person (a second factor, a policy). `state_mismatch` means the URL answered a sign-in this browser did not start: show the sign-in button.
 - `CanopyConnectionError`: no response could be read. A browser reports a cross-origin refusal exactly like a network failure, so on a page that has never signed in, check **Allowed web origins** first.
 
-A mobile or desktop app is a public client too, but it opens the authorize URL in the system browser (`ASWebAuthenticationSession`, Custom Tabs) and registers a custom scheme (`com.example.app:/callback`) or a loopback redirect URI; this package is for browsers only.
+A mobile or desktop app is a public client too, but it opens the authorize URL in the system browser (`ASWebAuthenticationSession`, Custom Tabs) and registers a custom scheme (`com.example.app:/callback`) or a loopback redirect URI; this package is for browsers only. A phone app uses Canopy's SDK for its platform: [ios.md](ios.md), [android.md](android.md) or [flutter.md](flutter.md).

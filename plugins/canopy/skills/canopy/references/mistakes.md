@@ -191,3 +191,27 @@ On the page a social account link comes back to, the Direct API client's `start(
 ## A Next.js app signing in from the browser
 
 Using `@canopy-io/react` or `@canopy-io/browser` in a Next.js app that has a server of its own, or both beside `@canopy-io/nextjs`. The page then renders signed out on the server, a second sign-in runs in the browser, and tokens sit in browser memory. Sign in on the server with `@canopy-io/nextjs` and hand client components `clientSession` ([nextjs-app.md](nextjs-app.md)).
+
+## Signing in inside an embedded web view
+
+A phone app that loads Canopy's hosted sign-in in a `WKWebView`, an Android `WebView` or a Flutter web view widget can read everything typed into it, which is why the OAuth guidance for native apps (RFC 8252) rules one out, and the person's Canopy session in the system browser does not carry over to it. Open the system browser instead (a browser sheet on iOS, a Custom Tab on Android): Canopy's mobile SDKs do ([ios.md](ios.md), [android.md](android.md), [flutter.md](flutter.md)). The same goes for a sign-in form the app draws and posts to Canopy itself: that is the Direct API with a **Native** publishable key ([choosing.md](choosing.md), "Phone apps"), never a scraped hosted page.
+
+## A phone app signed out only on the device
+
+Clearing the app's own state instead of signing out through the SDK leaves the person's Canopy session alive in the system browser, so the next sign-in comes straight back signed in with no form, as the same person. Call the SDK's `signOut()`: it forgets the session, revokes its refresh token, then opens Canopy's end-session page with the ID token as the hint. Register the app's sign-out address (`com.example.app:/signed-out`) under **Post-logout redirect URLs** and pass it as the post-logout redirect: without one the session still ends, but the person is left on Canopy's signed-out page to close the browser themselves. To show the form to someone already signed in to Canopy, sign in with the login prompt (`prompt: .login`, `Prompt.LOGIN`, `CanopyPrompt.login`) rather than signing them out.
+
+## Tokens copied out of the mobile SDK
+
+Copying the access or refresh token into `UserDefaults`, `SharedPreferences`, DataStore, `shared_preferences`, a database or a plain file puts it where a backup, a rooted device or another library can read it. The SDKs already keep the session in the Keychain on iOS and encrypted under an Android Keystore key on Android, never moved to another device, and refresh it. Ask `getAccessToken()` for every call to your API, and keep nothing. An app on the Direct API with a native key, which holds its refresh token itself, stores it in the Keychain or the Android Keystore for the same reason.
+
+## A closed sign-in shown as an error
+
+The person closing the browser sheet or Custom Tab is a choice, not a failure: `CancellationError` on iOS, `CanopyError.Cancelled` on Android, `CanopyCancelledException` in Flutter. Leave the sign-in button where it was and show nothing. On Android, `CanopyError.Cancelled` is not the coroutine's `CancellationException`: a `catch (Exception)` around a suspend call must rethrow the latter.
+
+## A phone app's permission check as the only check
+
+Showing or hiding a control with the mobile SDKs' `checkPermission` or Flutter's `CanopyCan`, and letting the app's API accept the request it sends. Anyone can change what their own phone runs, and an answer is held until the token is refreshed. Gate the screen on the device and authorize every request in the API, which verifies the token with `audience` set to the app's `client_id` ([choosing.md](choosing.md), "What a front-end permission check is for").
+
+## A lazy list that checks each row on its own
+
+A SwiftUI `List` or `LazyVStack`, a Compose `LazyColumn` or a Flutter `ListView.builder` builds rows as they scroll into view, on different frames, so rows that each ask for their own permission fall outside the SDK's 8 millisecond window and send a request each. Ask for every row with one `checkPermissions` call when the list's data arrives, and let each row read its answer with `getPermissionState` (or, in Flutter, its `CanopyCan`), which finds it held.

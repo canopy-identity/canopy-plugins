@@ -12,14 +12,50 @@ iOS 15 or later, Swift 6 (Xcode 16 or later). The package has no dependencies.
 The addresses are matched exactly, with no wildcards:
 
 - **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use a domain you control, such as the bundle identifier, so no other app receives the answer. The scheme takes letters, digits, `+`, `-` and `.` only: leave out an underscore. It needs no `Info.plist` entry: the browser sheet receives the answer on that scheme itself.
-- **An `https` address** on a domain associated with the app (a universal link), such as `https://app.example.com/callback`. The sheet can return to one only on iOS 17.4 and later; earlier, the client throws `CanopyError.unsupportedRedirectURI`.
+- **An `https` address** on a domain associated with the app (a universal link). On the Environment's custom auth domain Canopy hosts the address and the file that verifies it: `https://auth.example.com/app/<client_id>/callback` for the sign-in, `https://auth.example.com/app/<client_id>/signed-out` for sign-out ("A verified link on a custom auth domain" below). The sheet can return to an `https` address only on iOS 17.4 and later; earlier, the client throws `CanopyError.unsupportedRedirectURI`.
+
+Which one: when the Environment has an active custom auth domain and the app's minimum deployment target is iOS 17.4 or later, use the `https` address. iOS hands it only to the app the domain names, where any app on the phone can claim a private-use scheme. Otherwise use the private-use scheme, which works on every Environment and every iOS the package supports.
+
+## A verified link on a custom auth domain
+
+For an Environment whose custom auth domain is **Active** (**Access Control → Integrations → Custom Auth Domain**), here `auth.example.com`:
+
+1. Name the app on its client. Click the client's row, click **Edit client**, and fill in the **Phone app** group: **iOS team ID** (the Apple developer team that signs the app: ten capital letters and digits) and **iOS bundle ID**. Over the API, `ios_app` with `team_id` and `bundle_id`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
+2. Register `https://auth.example.com/app/<client_id>/callback` under **Redirect URIs** and `https://auth.example.com/app/<client_id>/signed-out` under **Post-logout redirect URLs**, with the client's own **Client ID** in the path. Click **Save Changes**.
+3. In Xcode, add the **Associated Domains** capability to the app target (**Signing & Capabilities**) with two entries, which become the target's entitlements:
+
+```text
+applinks:auth.example.com
+webcredentials:auth.example.com
+```
+
+4. Configure the client with the domain as its issuer and the two addresses:
+
+```swift
+import Canopy
+import Foundation
+
+// On a custom auth domain the issuer is the domain itself, and the app
+// returns on a verified link under /app/<client_id>/.
+let canopy = CanopyClient(
+  issuer: URL(string: "https://auth.example.com")!,
+  clientID: "<public client_id>",
+  redirectURI: URL(string: "https://auth.example.com/app/<public client_id>/callback")!,
+  postLogoutRedirectURI: URL(string: "https://auth.example.com/app/<public client_id>/signed-out")!
+)
+```
+
+- Canopy serves `https://auth.example.com/.well-known/apple-app-site-association` from what the Environment's public clients name: each app under `applinks`, with its own client's path `/app/<client_id>/*` and no other, and under `webcredentials`. A change to a client reaches the file within a minute; Apple fetches the file through its own servers, so a phone follows on Apple's schedule.
+- Nothing is served under `/app/<client_id>/`: iOS hands an address there to the app instead of loading it. Every other page of the domain, the hosted sign-in included, still opens in the sheet.
+- Canopy serves the file on a custom auth domain only. An `https` address on Canopy's own sign-in host (`auth.canopy-io.com`) verifies for no app: an Environment without a custom auth domain uses the private-use scheme.
+- An `https` address on another domain of yours, such as `https://app.example.com/callback`, works the same way when that domain hosts its own `apple-app-site-association` file naming the app.
 
 ## Install
 
 Add the package by its repository address at an exact version. In Xcode, **File > Add Package Dependencies** with `https://github.com/canopy-identity/canopy-ios` and the **Exact Version** rule, then add the product `Canopy` to the app target. In a `Package.swift`:
 
 ```text
-.package(url: "https://github.com/canopy-identity/canopy-ios", exact: "0.2.2")
+.package(url: "https://github.com/canopy-identity/canopy-ios", exact: "0.3.0")
 
 .product(name: "Canopy", package: "canopy-ios")
 ```
@@ -152,7 +188,7 @@ struct RootView: View {
 ```
 
 - `getSnapshot()` is `{ status, claims, error }`: `status` is `.loading` until `restoreSession()`, the first call that needs a token, or a sign-in has read the Keychain, then `.signedIn` or `.signedOut`. `claims` is the ID token's (`subject`, `email`, `name`, `organizationID`, `organizationRoles`, `authenticationMethods`); `claims.decode(MyClaims.self)` reads the Environment's custom claims into a type of your own. Show them; never authorize from them.
-- `signIn(SignInOptions(...))` takes `prompt: .login` (always show the form; a browser already signed in to Canopy otherwise comes back with no form), `organization:` (an organization's id), `loginHint:` (an email for the form) and `uiLocales:` (your app's language, `"es"`, so the hosted pages match it).
+- `signIn(SignInOptions(...))` takes `prompt: .login` (always show the form; a browser already signed in to Canopy otherwise comes back with no form) or `prompt: .silent` (no page at all: it sends `prompt=none`, and answers `login_required` when the person has to sign in), `organization:` (an organization's id), `loginHint:` (an email for the form) and `uiLocales:` (your app's language, `"es"`, so the hosted pages match it).
 - iOS asks the person to allow the app to use the sign-in host before the sheet opens, at sign-in and again at sign-out. That prompt is the system's; the app cannot remove it.
 - `scopes` defaults to `openid`, `profile` and `email`. Add `"permissions"` only when the OAuth client's **Scopes** include it: a client created with the defaults refuses any other scope with `invalid_scope`, and nobody can sign in. Every permission check works without it, asked from the API instead of answered by the token.
 
@@ -322,7 +358,7 @@ A public client's session ends a fixed time after sign-in, however often it refr
 ## Errors
 
 - `CancellationError`: the person closed the sheet. Not an error to show: leave the sign-in button where it was. Closing the sheet at sign-out ends nothing more; the session was already forgotten.
-- `CanopyError.refused(code:description:status:retryAfterSeconds:)`: Canopy answered and refused, or the client refused what it was handed. Branch on `error.code`: an OAuth error (`invalid_grant`, `invalid_scope`, `login_required`), the API's code (`request.rate_limited`, with `retryAfterSeconds`), or the client's own (`state_mismatch`: the answer was for a sign-in this client did not start; `invalid_token`: the ID token failed its checks; `invalid_issuer`: the discovery document cannot be used, so check the issuer; `server_error`; `session_changed`: the person signed out while a sign-in or refresh was finishing, and nothing was kept). `error.needsSignIn` is true for `login_required`, `interaction_required` and `consent_required`, the answers to a `prompt: .none` sign-in that needs the person: show the sign-in button, never retry silently.
+- `CanopyError.refused(code:description:status:retryAfterSeconds:)`: Canopy answered and refused, or the client refused what it was handed. Branch on `error.code`: an OAuth error (`invalid_grant`, `invalid_scope`, `login_required`), the API's code (`request.rate_limited`, with `retryAfterSeconds`), or the client's own (`state_mismatch`: the answer was for a sign-in this client did not start; `invalid_token`: the ID token failed its checks; `invalid_issuer`: the discovery document cannot be used, so check the issuer; `server_error`; `session_changed`: the person signed out while a sign-in or refresh was finishing, and nothing was kept). `error.needsSignIn` is true for `login_required`, `interaction_required` and `consent_required`, the answers to a `prompt: .silent` sign-in that needs the person: show the sign-in button, never retry silently. The case is `.silent`, never `.none`: `prompt: .none` is Swift's own "no value" for an optional, so no `prompt` is sent and the form shows.
 - `CanopyError.unreachable(url:reason:)`: no answer could be read (no network, or an answer that did not decode). Nothing changed; offer to try again.
-- `CanopyError.unsupportedRedirectURI(_)`: the redirect or post-logout address cannot receive an answer on this device: an `https` address before iOS 17.4, or an `http` one. Use a private-use scheme.
+- `CanopyError.unsupportedRedirectURI(_)`: the redirect or post-logout address cannot receive an answer on this device: an `https` address before iOS 17.4, or an `http` one. Use a private-use scheme, or raise the app's minimum deployment target to iOS 17.4 for a verified link.
 - `KeychainTokenStore.Failure` (with the `OSStatus`) from `restoreSession()`: the Keychain could not be read, for example `errSecInteractionNotAllowed` before the device's first unlock. The session stays unread and loading.

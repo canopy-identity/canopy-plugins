@@ -3,21 +3,21 @@
     "ios": {
       "package": "https://github.com/canopy-identity/canopy-ios",
       "product": "Canopy",
-      "version": "0.2.2"
+      "version": "0.3.0"
     },
     "android": {
       "artifact": "com.canopy-io:canopy-android",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     "flutter": {
       "package": "canopy_flutter",
-      "version": "0.2.1"
+      "version": "0.2.2"
     }
   },
   "android": {
     "agp": "9.4.1",
     "kotlin": "2.5.0",
-    "compileSdk": 37,
+    "compileSdk": 36,
     "minSdk": 24,
     "activityCompose": "1.13.0",
     "composeUi": "1.12.1",

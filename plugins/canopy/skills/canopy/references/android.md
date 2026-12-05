@@ -12,15 +12,17 @@ Android 7.0 (API level 24) or later. Its calls are suspend functions: call them 
 The addresses are matched exactly, with no wildcards:
 
 - **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use a scheme that is yours alone, such as the application id, so no other app receives the answer. The scheme takes letters, digits, `+`, `-` and `.` only: leave out an underscore.
-- **An `https` App Link** your app is verified for, such as `https://app.example.com/callback`, with the manifest entry below.
+- **An `https` App Link** your app is verified for. On the Environment's custom auth domain Canopy hosts the address and the file that verifies it: `https://auth.example.com/app/<client_id>/callback` for the sign-in, `https://auth.example.com/app/<client_id>/signed-out` for sign-out ("A verified link on a custom auth domain" below).
+
+Which one: when the Environment has an active custom auth domain, use the App Link. Android hands it only to the app the domain names, signed with a certificate the domain lists, where any app on the phone can claim a private-use scheme. Otherwise use the private-use scheme, which works on every Environment.
 
 ## Install
 
-In the app module's `build.gradle.kts`: compile against API level 37 (it changes neither `minSdk` nor `targetSdk`), build with Kotlin 2.3 or later, name the scheme of the redirect address in the `canopyRedirectScheme` manifest placeholder, and add the library at an exact version:
+In the app module's `build.gradle.kts`: compile against API level 36 or later (it changes neither `minSdk` nor `targetSdk`), build with Kotlin 2.3 or later, name the scheme of the redirect address in the `canopyRedirectScheme` manifest placeholder, and add the library at an exact version:
 
 ```text
 android {
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         // The scheme of the redirect address you register: com.example.app
@@ -30,13 +32,19 @@ android {
 }
 
 dependencies {
-    implementation("com.canopy-io:canopy-android:0.2.0")
+    implementation("com.canopy-io:canopy-android:0.2.1")
 }
 ```
 
 The library's manifest, merged into the app's, declares the `INTERNET` permission and `com.canopyio.CanopyRedirectActivity`, which receives every address on that scheme. The build fails at manifest merging when the placeholder is not set.
 
-To redirect through an App Link instead, verify the app for the host ([Digital Asset Links](https://developer.android.com/training/app-links/verify-android-applinks)), keep the placeholder set to the application id, and add the address to the library's redirect activity in `AndroidManifest.xml`:
+## A verified link on a custom auth domain
+
+For an Environment whose custom auth domain is **Active** (**Access Control → Integrations → Custom Auth Domain**), here `auth.example.com`:
+
+1. Name the app on its client. Click the client's row, click **Edit client**, and fill in the **Phone app** group: **Android package name** (the application id) and, under **Android certificate fingerprints**, the SHA-256 fingerprint of each certificate that signs the app, as `keytool`, `./gradlew signingReport` and the Play Console print them. An app distributed by Google Play names two: its upload key and the app signing key Play re-signs it with. Add the debug certificate's too while debug builds sign in against this Environment. Over the API, `android_app` with `package_name` and `sha256_cert_fingerprints`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
+2. Register `https://auth.example.com/app/<client_id>/callback` under **Redirect URIs** and `https://auth.example.com/app/<client_id>/signed-out` under **Post-logout redirect URLs**, with the client's own **Client ID** in the path. Click **Save Changes**.
+3. Keep the `canopyRedirectScheme` placeholder set to the application id, and add the link to the library's redirect activity in `AndroidManifest.xml`:
 
 ```xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -51,13 +59,37 @@ To redirect through an App Link instead, verify the app for the host ([Digital A
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="app.example.com"
-                    android:path="/callback" />
+                    android:host="auth.example.com"
+                    android:pathPrefix="/app/<client_id>/" />
             </intent-filter>
         </activity>
     </application>
 </manifest>
 ```
+
+4. Configure the client with the domain as its issuer and the two addresses:
+
+```kotlin
+import android.content.Context
+import com.canopyio.CanopyClient
+
+// On a custom auth domain the issuer is the domain itself, and the app
+// returns on a verified link under /app/<client_id>/.
+fun verifiedLinkClient(context: Context): CanopyClient =
+    CanopyClient(
+        context = context,
+        issuer = "https://auth.example.com",
+        clientId = "<public client_id>",
+        redirectUri = "https://auth.example.com/app/<public client_id>/callback",
+        postLogoutRedirectUri = "https://auth.example.com/app/<public client_id>/signed-out",
+    )
+```
+
+- Canopy serves `https://auth.example.com/.well-known/assetlinks.json` from what the Environment's public clients name: each package with its fingerprints, for opening the domain's links and for using the sign-in credentials saved for it. A change to a client reaches the file within a minute; Android checks it when the app is installed or updated.
+- Check the phone's answer with `adb shell pm get-app-links <package name>`: the domain reads `verified`. Until it does, Android does not hand the address to the app and the sign-in does not return: the fingerprint of the certificate that signed this build is the first thing to compare.
+- Nothing is served under `/app/<client_id>/`: Android hands an address there to the app instead of loading it. Every other page of the domain, the hosted sign-in included, still opens in the Custom Tab.
+- Canopy serves the file on a custom auth domain only. An `https` address on Canopy's own sign-in host (`auth.canopy-io.com`) verifies for no app: an Environment without a custom auth domain uses the private-use scheme.
+- An App Link on another domain of yours, such as `https://app.example.com/callback`, works the same way when that domain hosts its own `assetlinks.json` ([Digital Asset Links](https://developer.android.com/training/app-links/verify-android-applinks)) and the intent filter names that host and path.
 
 ## The client and the session
 

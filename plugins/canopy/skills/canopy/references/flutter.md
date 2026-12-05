@@ -9,7 +9,12 @@ Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24)
 1. In the Developer Console, open **Access Control → Integrations → OAuth Clients** and click **Register OAuth Client**. Set **Client Type** to **Public** (it cannot change later) and give it a **Name**, such as `Mobile app`. Under **Redirect URIs**, type the app's redirect address and click **Add URI**. Under **Post-logout redirect URLs**, type the app's sign-out address and click **Add URL**: without one, sign-out still ends the person's Canopy session, but leaves them on Canopy's signed-out page to close the browser themselves. Under **Scopes**, tick each scope the app will ask for beyond `profile` and `email`, which start ticked (`openid` is always included): `permissions` when the app passes it in `scopes`. A scope the client does not hold is refused with `invalid_scope` before the sign-in page opens. Click **Register** and copy the **Client ID**; a public client has no secret.
 2. Click the client's row: the **OAuth Client Details** drawer's **Credentials** show the **Issuer** the app is configured with, and **Edit client** changes the addresses and the scopes later. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris`, `post_logout_redirect_uris` and `scopes` registers the same client in one call.
 
-One client and one pair of addresses serve both platforms. Use a private-use scheme in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out, matched exactly. Use a scheme that is yours alone, such as the application id; it takes letters, digits, `+`, `-` and `.` only, so leave out an underscore.
+One client and one pair of addresses serve both platforms, matched exactly, with no wildcards:
+
+- **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use a scheme that is yours alone, such as the application id; it takes letters, digits, `+`, `-` and `.` only, so leave out an underscore.
+- **An `https` address** the app is verified for: a universal link on iOS, an App Link on Android. On the Environment's custom auth domain Canopy hosts the address and the files that verify it: `https://auth.example.com/app/<client_id>/callback` for the sign-in, `https://auth.example.com/app/<client_id>/signed-out` for sign-out ("A verified link on a custom auth domain" below). On iOS the browser sheet can return to one only on iOS 17.4 and later; earlier, `signIn()` throws `CanopyUnsupportedRedirectException`.
+
+Which one: when the Environment has an active custom auth domain and the app's iOS minimum deployment target is 17.4 or later, use the `https` address. The phone hands it only to the app the domain names, where any app on the phone can claim a private-use scheme. Otherwise use the private-use scheme, which works on every Environment and every iOS and Android the plugin supports.
 
 ## Install
 
@@ -17,14 +22,14 @@ In `pubspec.yaml`, at an exact version:
 
 ```yaml
 dependencies:
-  canopy_flutter: 0.2.1
+  canopy_flutter: 0.2.2
 ```
 
-**Android.** In `android/app/build.gradle.kts`, compile against API level 37 (it changes neither `minSdk` nor `targetSdk`), build with Kotlin 2.3 or later, and set the `canopyRedirectScheme` manifest placeholder to the scheme of the redirect address. The Android SDK's manifest, merged into the app's, declares the activity that receives every address on that scheme, and the build fails at manifest merging when the placeholder is not set:
+**Android.** In `android/app/build.gradle.kts`, compile against API level 36 or later (it changes neither `minSdk` nor `targetSdk`), build with Kotlin 2.3 or later, and set the `canopyRedirectScheme` manifest placeholder to the scheme of the redirect address. The Android SDK's manifest, merged into the app's, declares the activity that receives every address on that scheme, and the build fails at manifest merging when the placeholder is not set:
 
 ```text
 android {
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         // The scheme of the redirect address you register: com.example.app
@@ -35,6 +40,63 @@ android {
 ```
 
 **iOS.** The plugin builds through Swift Package Manager only: the iOS SDK is a Swift package, not published to CocoaPods. Swift Package Manager is on unless it was turned off; if it was, turn it on again with `flutter config --enable-swift-package-manager`, and remove any `enable-swift-package-manager: false` under `flutter: config:` in `pubspec.yaml`. Set the app's minimum deployment target to iOS 15.0 or later (**Minimum Deployments** on the Runner target in Xcode). A private-use scheme needs no registration on iOS: the browser sheet receives the answer itself.
+
+## A verified link on a custom auth domain
+
+For an Environment whose custom auth domain is **Active** (**Access Control → Integrations → Custom Auth Domain**), here `auth.example.com`:
+
+1. Name both apps on the one client. Click the client's row, click **Edit client**, and fill in the **Phone app** group: **iOS team ID** (the Apple developer team that signs the app: ten capital letters and digits) and **iOS bundle ID**; **Android package name** (the application id) and, under **Android certificate fingerprints**, the SHA-256 fingerprint of each certificate that signs the app, as `keytool`, `./gradlew signingReport` and the Play Console print them. An app distributed by Google Play names two: its upload key and the app signing key Play re-signs it with. Over the API, `ios_app` with `team_id` and `bundle_id` and `android_app` with `package_name` and `sha256_cert_fingerprints`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
+2. Register `https://auth.example.com/app/<client_id>/callback` under **Redirect URIs** and `https://auth.example.com/app/<client_id>/signed-out` under **Post-logout redirect URLs**, with the client's own **Client ID** in the path. Click **Save Changes**.
+3. **iOS.** Open `ios/Runner.xcworkspace` in Xcode and add the **Associated Domains** capability to the Runner target (**Signing & Capabilities**) with two entries, which become `ios/Runner/Runner.entitlements`:
+
+```text
+applinks:auth.example.com
+webcredentials:auth.example.com
+```
+
+4. **Android.** Keep the `canopyRedirectScheme` placeholder set to the application id, and add the link to the Android SDK's redirect activity in `android/app/src/main/AndroidManifest.xml`:
+
+```xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity
+            android:name="com.canopyio.CanopyRedirectActivity"
+            tools:node="merge">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="auth.example.com"
+                    android:pathPrefix="/app/<client_id>/" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+```
+
+5. Configure the client with the domain as its issuer and the two addresses:
+
+```dart
+import 'package:canopy_flutter/canopy_flutter.dart';
+
+// On a custom auth domain the issuer is the domain itself, and the app
+// returns on a verified link under /app/<client_id>/.
+final canopy = CanopyClient(
+  issuer: 'https://auth.example.com',
+  clientId: '<public client_id>',
+  redirectUri: 'https://auth.example.com/app/<public client_id>/callback',
+  postLogoutRedirectUri:
+      'https://auth.example.com/app/<public client_id>/signed-out',
+);
+```
+
+- Canopy serves `https://auth.example.com/.well-known/apple-app-site-association` and `https://auth.example.com/.well-known/assetlinks.json` from what the Environment's public clients name. A change to a client reaches the files within a minute. Apple fetches its file through its own servers, and Android checks when the app is installed or updated, so phones follow on their own schedule.
+- On Android, check the phone's answer with `adb shell pm get-app-links <package name>`: the domain reads `verified`. Until it does, Android does not hand the address to the app and the sign-in does not return: the fingerprint of the certificate that signed this build is the first thing to compare.
+- Nothing is served under `/app/<client_id>/`: the phone hands an address there to the app instead of loading it. Every other page of the domain, the hosted sign-in included, still opens in the browser.
+- Canopy serves the files on a custom auth domain only. An `https` address on Canopy's own sign-in host (`auth.canopy-io.com`) verifies for no app: an Environment without a custom auth domain uses the private-use scheme.
 
 ## The client and the session
 
@@ -414,4 +476,4 @@ Every failure is a `CanopyException`:
 - `CanopyCancelledException`: the person closed the browser. Not an error to show: leave the sign-in button where it was. Closing it at sign-out ends nothing more; the session was already forgotten.
 - `CanopyRefusedException`: Canopy answered and refused, or the client refused what it was handed. Branch on `code`: an OAuth error (`invalid_grant`, `invalid_scope`, `login_required`), the API's code (`request.rate_limited`, with `retryAfterSeconds`), or the client's own (`state_mismatch`: the answer was for a sign-in this client did not start; `invalid_token`: the ID token failed its checks; `invalid_issuer`: the discovery document cannot be used, so check the issuer; `server_error`, which also covers a failure on the device that is not Canopy's; `session_changed`: the person signed out while a sign-in or refresh was finishing, and nothing was kept). `needsSignIn` is true for `login_required`, `interaction_required` and `consent_required`, the answers to a `CanopyPrompt.none` sign-in that needs the person: show the sign-in button, never retry silently.
 - `CanopyUnreachableException`: no answer could be read from `url` (no network, or an answer that did not decode). Nothing changed; offer to try again.
-- `CanopyUnsupportedRedirectException`: the redirect or post-logout address cannot receive an answer on this platform (an `http` address on Android, for example). Use a private-use scheme.
+- `CanopyUnsupportedRedirectException`: the redirect or post-logout address cannot receive an answer on this platform: an `https` address on iOS before 17.4, or an `http` one. Use a private-use scheme, or a verified link with the app's iOS minimum deployment target at 17.4.

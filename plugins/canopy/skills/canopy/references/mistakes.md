@@ -196,6 +196,23 @@ Using `@canopy-io/react` or `@canopy-io/browser` in a Next.js app that has a ser
 
 A phone app that loads Canopy's hosted sign-in in a `WKWebView`, an Android `WebView` or a Flutter web view widget can read everything typed into it, which is why the OAuth guidance for native apps (RFC 8252) rules one out, and the person's Canopy session in the system browser does not carry over to it. Open the system browser instead (a browser sheet on iOS, a Custom Tab on Android): Canopy's mobile SDKs do ([ios.md](ios.md), [android.md](android.md), [flutter.md](flutter.md)). The same goes for a sign-in form the app draws and posts to Canopy itself: that is the Direct API with a **Native** publishable key ([choosing.md](choosing.md), "Phone apps"), never a scraped hosted page.
 
+## A phone app's `https` return address the phone cannot verify
+
+Registering an `https` redirect address for a phone app and stopping there. The phone hands the address to the app only when the domain names that app, so each of these leaves the sign-in in the browser with nothing to return to:
+
+- The address is on Canopy's own sign-in host (`https://auth.canopy-io.com/...`). Canopy serves the files a phone checks on a custom auth domain only; an Environment without one uses a private-use scheme (`com.example.app:/callback`).
+- The client names no app. Fill in **Phone app** in the client's **Edit client** dialog (`ios_app`, `android_app` over the API), on the public client the app signs in with.
+- The path is not the client's own. The files name `/app/<client_id>/` for each client and nothing else: register `https://<custom auth domain>/app/<client_id>/callback` and `/app/<client_id>/signed-out`.
+- The app does not declare the domain: **Associated Domains** with `applinks:` and `webcredentials:` on iOS, an `android:autoVerify="true"` intent filter on `com.canopyio.CanopyRedirectActivity` on Android.
+- The Android fingerprint is another certificate's. A debug build, the upload key and Play's app signing key each have their own; name every one that signs a build people install. `adb shell pm get-app-links <package name>` reads `verified` when it matches.
+- The app runs on iOS before 17.4, where the browser sheet cannot return to an `https` address and the SDK throws its unsupported-redirect error.
+
+The steps are in [ios.md](ios.md), [android.md](android.md) and [flutter.md](flutter.md), "A verified link on a custom auth domain".
+
+## `prompt: .none` in Swift
+
+In `canopy-ios`, a sign-in with no page is `SignInOptions(prompt: .silent)`. Written `prompt: .none`, Swift reads its own "no value" for an optional: it compiles, sends no `prompt`, and the form shows. `SignInOptions.Prompt.none` does not exist. Android (`SignInOptions.Prompt.NONE`) and Flutter (`CanopyPrompt.none`) keep their names.
+
 ## A phone app signed out only on the device
 
 Clearing the app's own state instead of signing out through the SDK leaves the person's Canopy session alive in the system browser, so the next sign-in comes straight back signed in with no form, as the same person. Call the SDK's `signOut()`: it forgets the session, revokes its refresh token, then opens Canopy's end-session page with the ID token as the hint. Register the app's sign-out address (`com.example.app:/signed-out`) under **Post-logout redirect URLs** and pass it as the post-logout redirect: without one the session still ends, but the person is left on Canopy's signed-out page to close the browser themselves. To show the form to someone already signed in to Canopy, sign in with the login prompt (`prompt: .login`, `Prompt.LOGIN`, `CanopyPrompt.login`) rather than signing them out.

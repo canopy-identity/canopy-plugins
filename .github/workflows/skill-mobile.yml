@@ -81,7 +81,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true'
     # The image canopy-android's own CI builds with: it carries the Android
-    # SDK with the platform (android-37.0) the generated project compiles
+    # SDK with the platform (android-36) the generated project compiles
     # against.
     runs-on: ubuntu-26.04
     timeout-minutes: 10

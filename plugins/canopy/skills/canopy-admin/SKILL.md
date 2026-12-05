@@ -26,12 +26,24 @@ Every tool's description starts with its level: the **Account**, the approved **
 | MFA or SSO-only sign-in for one organization     | `ApiOrganizationsController_updatePolicy`          | `ApiAuthSettingsController_update` (the whole Environment) |
 | An organization's own SAML or OIDC connection    | `ApiOrganizationSsoConnectionController_*`         | `ApiSsoController_*` (connections the Account owns)        |
 | A machine client's role                          | `ApiOAuthClientsController_assignRole`             | `ApiAssignmentsController_assignRole` (people)             |
+| The phone app an existing OAuth client is        | `ApiOAuthClientsController_update`                 | `ApiOAuthClientsController_create` (a new `client_id`)     |
 
 **Plan.** Creating an organization, switching the organizations container on, requiring MFA (for the Environment or one organization), turning on passkey sign-in and enabling a third social provider in one Environment start on the Starter plan; single sign-on connections, and requiring single sign-on for an organization, start on Pro. Members, roles and nodes inside an organization that already exists, and turning any of these off, are accepted on every plan. A refusal with `403 plan_feature_unavailable` or `409 plan_limit_exceeded` names the plan that lifts it in `data.required_plan`: tell the user and stop. Do not retry, try another tool, or reach the same setting another way.
 
 Use an organization's tools (`ApiOrganization*`) only when the request names an organization. A team, region or department in the Environment's hierarchy is a node, granted with `ApiAssignmentsController_assignRole`, even when the Environment also has organizations.
 
 An organization's policy can only tighten the Environment's. Never change the Environment's settings to do something the user asked for one organization.
+
+## A phone app's identifiers
+
+A phone app returns from sign-in on a verified `https` link only when its public OAuth client names it. Set them with `ApiOAuthClientsController_update` (or `ApiOAuthClientsController_create` for a new client):
+
+- `ios_app`: `team_id` (the Apple developer team that signs the app, ten capital letters and digits) and `bundle_id`.
+- `android_app`: `package_name` and `sha256_cert_fingerprints`, the SHA-256 fingerprint of each certificate that signs the app (32 bytes in hex separated by colons). Ask the user for them; never guess or derive one.
+- Each is replaced whole, so send every fingerprint that should remain; `null` removes the app. Send `If-Match` with the client's `version`.
+- Only a public client may name one: any other answers `400 oauth.phone_app_requires_public_client`. The client type cannot change, so a confidential client's phone app needs a public client of its own.
+- The Environment's custom auth domain serves the two files a phone checks from these values within a minute. With no active custom auth domain the values are kept and no file is served: say so, and that the app uses a private-use scheme until the domain is active.
+- The return addresses go on the same client: `https://<custom auth domain>/app/<client_id>/callback` in `redirect_uris` and `https://<custom auth domain>/app/<client_id>/signed-out` in `post_logout_redirect_uris`. `redirect_uris` and `post_logout_redirect_uris` are replaced whole too: read the client first and send the addresses it already holds with the new ones.
 
 ## Parameters people guess wrong
 

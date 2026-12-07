@@ -10,13 +10,14 @@ The application renders its own form and calls Canopy's identity endpoints. The 
 
 - A browser calling these endpoints directly must run on a site the Environment lists under its own **Allowed web origins**; any other site, including one another Environment lists, is refused with `403 auth.origin_not_allowed`. A request with no `Origin` (a backend, a mobile app) is not judged. So a backend calling these endpoints for its browser sends no `Origin` of its own: never copy the browser's header onto the call. Forward it only together with the Environment's secret API key.
 
-- Sign in: `POST /v1/identity/auth/login` with `{ publishable_key, email, password }`. The response is a `{ data }` envelope holding `access_token`, `expires_in` (900 seconds by default) and the `identity`. There is no ID token.
+- Sign in: `POST /v1/identity/auth/login` with `{ publishable_key, email, password }`. The response is a `{ data }` envelope holding `access_token`, `expires_in` (900 seconds by default) and the `identity`. There is no ID token. Two answers carry no `access_token`: `requires_mfa_challenge: true` (a second factor is due), and `requires_profile_completion: true`, a sign-in held because the person owes an answer to a required sign-up field ("A form of your own" below).
 - Refresh, sign out, account management and organization switching are also under `/v1/identity/auth/*`.
 - Email one-time codes (`/login/email-otp/start` and `/verify`), passkey sign-in (`/login/passkey/options` and `/verify`) and self-signup (`/register`) exist but are off until the Environment turns them on.
+- Sign-up asks the Environment's **sign-up fields**, read from `signup_fields` on `GET /v1/identity/auth/config`: `email` and `password` always, `first_name` and `last_name` only where the list holds them, and the Environment's own fields, by key. `/register` and `/accept-invite` take the names top-level and the answers to its own fields in `profile` (`{ "profile": { "company": "Northwind", "terms": true } }`). A name or key the list does not ask, and a wrong or missing answer, is refused all at once with `400 auth.signup_fields_invalid`, every refused field in `error.data.fields` (`not_asked` for a name the list does not hold).
 - Passkey sign-in, a second factor the Environment requires and a third social provider in one Environment need the Starter plan or above. On Free, turning one on answers `403 plan_feature_unavailable` (the provider, `409 plan_limit_exceeded`), whose `data.required_plan` names the plan: tell the user and stop.
 - Read sign-in options and the password policy from `GET /v1/identity/auth/config?publishable_key=…` rather than hard-coding them (the key goes in the query string, never a header; without one the call answers `400 auth.publishable_key_required`): `password_login_enabled`, `email_otp_login_enabled`, `passkey_login_enabled`, `social_providers`, and `sso_login_enabled` (an end-user SSO connection is bound, so an email can lead to a provider). With password and email codes off and no SSO, an email leads nowhere: show only the passkey and provider buttons.
 - SSO from a Direct API app: `POST /v1/identity/auth/sso/resolve`, send the browser to the returned start URL, and exchange the `sso_token` it comes back with at `POST /v1/identity/auth/sso/authenticate`. A token that is invalid, already used or for another Environment answers `401 auth.sso_token_invalid`: start the sign-in again.
-- The signed-in person's profile is `GET /v1/identity/auth/me`. `has_password` tells you which proof a step-up takes for someone with no second factor. When `email_managed_by_sso` is true the identity provider owns the address, so leave out any way to change it.
+- The signed-in person's profile is `GET /v1/identity/auth/me`. `has_password` tells you which proof a step-up takes for someone with no second factor. When `email_managed_by_sso` is true the identity provider owns the address, so leave out any way to change it. `profile` holds the person's answers to the sign-up fields they may see, by key; `PATCH /v1/identity/auth/me` changes the names and answers, with the profile's `version` as `If-Match`, and refuses a field whose `person_can_edit` is false (`not_editable`).
 - CAPTCHA on a Direct API form, where the Environment requires it: load `<api origin>/auth/static/canopy-captcha.js`, render `<canopy-captcha publishable-key="pk_…" flow="login" api-base="<api origin>">`, and send `el.token` as `captcha_token` on the login or register call (`@canopy-io/browser` exports the element's types as `CanopyCaptchaElement`). No token answers `auth.captcha_required`, a bad one `auth.captcha_failed`. A token is accepted once, so call `el.reset()` after a refused attempt. The widget's two reads answer any origin; a page with a strict Content-Security-Policy must allow the API origin in `script-src` and `connect-src`, and `worker-src blob:`.
 - Social sign-in from a Direct API app: the enabled providers are `social_providers` on `GET /v1/identity/auth/config` (each with a `slug`, its `kind` and a `display_name`), so the page shows exactly those buttons. A button sends the browser to `GET /v1/identity/auth/social/<slug>/start` with `publishable_key`, `return_url` and a random `state`; `return_url` must match one of the Environment's **Redirect URLs** exactly. Keep the `state` in the browser that started the sign-in (an httpOnly cookie, or that browser's own session), never only in a server-side list of pending states. The browser comes back with `sso_token` and your `state`, or `error` and your `state`: compare `state` with the one that browser holds, refuse a mismatch or a browser that holds none, then exchange the token at `POST /v1/identity/auth/sso/authenticate` as after SSO. The session's `amr` is `["fed", "google"]`, or `["fed", "oidc:<name>"]` for a custom provider.
 - Passkey sign-in from a Direct API app, where `passkey_login_enabled` is on: `POST /v1/identity/auth/login/passkey/options` with `{ publishable_key }` answers `{ data: { passkey_token, options } }`. In the browser, pass `options` to `startAuthentication({ optionsJSON: options })` from `@simplewebauthn/browser` (or to `navigator.credentials.get()`), then send `POST /v1/identity/auth/login/passkey/verify` with `{ publishable_key, passkey_token, response }`, `response` being the credential's JSON. The answer is the same `{ data }` session as password login (`access_token`, `expires_in`, `identity`), and its `amr` is `["hwk", "mfa"]`: the passkey is both factors, so no MFA challenge follows. There is no email first: the browser offers the passkeys it holds for the page's domain, and the one chosen names the identity. Give the email field `autocomplete="username webauthn"` and also start a ceremony with `useBrowserAutofill: true` as the page loads, so the passkeys appear in the field's suggestions. The passkey is one the person added from a signed-in session with `POST /v1/identity/auth/mfa/webauthn/enroll/options` (no separate registration): `use: "sign_in"` adds a passkey to sign in with, which is not a second factor, so a password sign-in by that person is not followed by a second step; the default, `second_factor`, adds a second factor, asked for after a password. Either one signs in alone here, and it must be bound to the relying party the page runs under: on your own domain, the Environment's `webauthn_rp_id` and `webauthn_origins`. Each `passkey_token` is good for one verify within five minutes. A backend that relays the two calls sends no `Origin` header: the page's origin is checked inside the signed `response`, against `webauthn_origins`.
@@ -24,7 +25,7 @@ The application renders its own form and calls Canopy's identity endpoints. The 
 
 ### The embedded sign-in form
 
-The SDK draws the Direct API sign-in for you: the hosted pages' screens (sign in, sign up, email verification, password reset, the second-factor challenge and setup, recovery codes), in the Environment's branding, words and languages, with only the sign-in methods it has on. Prefer it to calling every route above by hand.
+The SDK draws the Direct API sign-in for you: the hosted pages' screens (sign in, sign up, email verification, password reset, the second-factor challenge and setup, recovery codes, finishing a profile), in the Environment's branding, words and languages, with only the sign-in methods it has on. Sign-up and accepting an invitation ask the Environment's sign-up fields, and a sign-in held for a required answer shows **Finish your profile** (screen `finish-profile`) before `onSignedIn`; there is nothing to configure. Prefer it to calling every route above by hand.
 
 - The form is on its own import path in every package; the main entries do not export it. Plain JavaScript: `mountSignIn(element, { client })` from `@canopy-io/browser/sign-in-form`, with `client` from `createCanopyDirectClient({ publishableKey, baseUrl })` (from `@canopy-io/browser`). React: `<SignInForm client={direct} />` from `@canopy-io/react/sign-in-form` ([react.md](react.md)). Angular: `<canopy-sign-in-form [client]="direct" />` (`CanopySignInFormComponent`) from `@canopy-io/angular/sign-in-form` ([angular.md](angular.md)). Next.js: `<SignInForm {...await signInFormProps()} />`, the component from `@canopy-io/nextjs/sign-in-form` and `signInFormProps()` from `@canopy-io/nextjs`, with the session kept on the server ([nextjs-app.md](nextjs-app.md)).
 - Set up: a **Web** publishable key; the page's origin in **Allowed web origins**; the page that holds the form in **Redirect URLs** when social or SSO sign-in is on; and, outside Next.js, `baseUrl` on the page's own site (a custom auth domain or a same-site proxy), since the session's refresh cookie is dropped by a browser from any other site. Where the Environment requires CAPTCHA, load `<canopy-captcha>`'s script on that page.
@@ -35,7 +36,7 @@ The SDK draws the Direct API sign-in for you: the hosted pages' screens (sign in
 
 ### The embedded account form
 
-The SDK also draws the hosted security page inside the app's own page, for the person signed in through the Direct API: profile, changing or setting the password, changing the email (confirmed by a code sent to the new address), where they are signed in and signing out everywhere, trusted devices, second factors, passkeys to sign in with, recovery codes, linked social accounts, and "Verify it's you" before each change that needs it. It shows only what the person may do. Prefer it to building account screens.
+The SDK also draws the hosted security page inside the app's own page, for the person signed in through the Direct API: profile (the name and the person's answers to the sign-up fields they may see, saved together), changing or setting the password, changing the email (confirmed by a code sent to the new address), where they are signed in and signing out everywhere, trusted devices, second factors, passkeys to sign in with, recovery codes, linked social accounts, and "Verify it's you" before each change that needs it. It shows only what the person may do. Prefer it to building account screens.
 
 - Plain JavaScript: `mountAccount(element, { client, onSessionEnded })` from `@canopy-io/browser/account-form`. React: `<AccountForm>` from `@canopy-io/react/account-form` ([react.md](react.md)). Angular: `<canopy-account-form>` (`CanopyAccountFormComponent`) from `@canopy-io/angular/account-form` ([angular.md](angular.md)). Next.js: `<AccountForm {...await accountFormProps()} />`, the component from `@canopy-io/nextjs/account-form` and `accountFormProps()` from `@canopy-io/nextjs` ([nextjs-app.md](nextjs-app.md)).
 - It serves only a session a Direct API sign-in opened (the embedded sign-in form or the app's own Direct API screens), on the same Direct API client. An app that signs in with Hosted Login links to Canopy's hosted security page instead: a passkey or security key added through the form is bound to the app's domain, which the hosted pages cannot use.
@@ -43,6 +44,77 @@ The SDK also draws the hosted security page inside the app's own page, for the p
 - It does not navigate. With no session, or once the session ends (**Sign out everywhere else** with **Sign out this device too** included), it says so with no sign-in button of its own and calls `onSessionEnded` (`(sessionEnded)` in Angular): send the person to sign in from there.
 - It calls the client's shared `start()` itself, which also finishes a social account link the page came back from. If the app calls `start()` on that page too, mount the form first, or the link is claimed but the form opens without saying whether it was made.
 - An app that must draw its own account screens uses the Direct API client's account methods rather than calling the routes by hand: `getSecurity()` (what the screen may offer, and the step-up proofs in the order to offer them), `getProfile` and `updateProfile` (with the profile's `version`), `changePassword`, `setPassword`, `requestEmailChange` and `confirmEmailChange`, `listSessions`, `revokeSession`, `revokeOtherSessions` and `revokeAllSessions`, `startTotpEnrollment` then `verifyTotpEnrollment`, `addSecurityKey`, `addSignInPasskey`, `removeMfaFactor`, `regenerateRecoveryCodes`, `listTrustedDevices`, and `listLinkedAccounts`, `linkSocialAccount`, `unlinkSocialAccount`. A change that needs re-verification takes a `stepUpWith…` call first (`stepUpWithTotp`, `stepUpWithPasskey`, `stepUpWithPassword`, `stepUpWithRecoveryCode`, `stepUpWithEmailCode` after `sendStepUpEmailCode`). The client holds that proof in memory only, never in storage, sends it only on the calls that read it, and drops it on expiry or when the session ends; `clearStepUp()` drops it when the change is done.
+
+### A form of your own
+
+An app that draws its own sign-in screens uses the Direct API client (`createCanopyDirectClient`) rather than the routes. Every sign-in method answers a `SignInStep`, and a `switch` over its `status` needs a branch for each: `profile-completion-required` is a sign-in whose every factor cleared but whose person owes an answer to a required sign-up field. No session exists until `completeProfile` sends the answers.
+
+```ts
+import {
+  createCanopyDirectClient,
+  signupFieldProblems,
+  type SignInStep,
+  type SignupAnswers,
+  type SignupField,
+} from "@canopy-io/browser";
+
+declare function askFields(fields: SignupField[]): Promise<{
+  firstName?: string;
+  lastName?: string;
+  profile: SignupAnswers;
+}>;
+declare function showFieldErrors(
+  problems: ReturnType<typeof signupFieldProblems>,
+): void;
+declare function showChallenge(step: SignInStep): void;
+
+const direct = createCanopyDirectClient({
+  publishableKey: "pk_…",
+  baseUrl: "https://auth.example.com",
+});
+
+export async function next(step: SignInStep): Promise<void> {
+  switch (step.status) {
+    case "signed-in":
+      location.assign("/");
+      return;
+    case "mfa-required":
+    case "mfa-enrollment-required":
+    case "verify-email":
+      showChallenge(step);
+      return;
+    case "profile-completion-required": {
+      // Only the fields owed, in the Environment's order. Show
+      // step.recoveryCodes first when they are not null: they come only now.
+      const answers = await askFields(step.fields);
+
+      try {
+        await next(
+          await direct.completeProfile({
+            completionToken: step.completionToken,
+            ...answers,
+          }),
+        );
+      } catch (error) {
+        // 400 auth.signup_fields_invalid keeps the sign-in held: show every
+        // refused field and send again with the same token.
+        showFieldErrors(signupFieldProblems(error));
+      }
+
+      return;
+    }
+  }
+}
+
+export async function signIn(email: string, password: string) {
+  await next(await direct.signInWithPassword({ email, password }));
+}
+```
+
+- `step.fields` and `signup_fields` on `getConfig()` are `SignupField`s: a built-in one (`type: "built_in"`, `key` `first_name`, `last_name`, `email` or `password`) or a `CustomSignupField` with its `type` (`short_text`, `long_text`, `number`, `dropdown`, `checkbox`), `label`, `help_text`, `choices`, `max_length`, `min`, `max` and `pattern`. A checkbox's `label` may hold a link written `[words](https://address)`.
+- `signUp` and `acceptInvitation` take `firstName` and `lastName` only where the list holds them, and `profile`. Show a sentence of your own for each `code` in `signupFieldProblems(error)` (`required`, `not_asked`, `too_long`, `not_a_choice` and the rest); `message` is for a log.
+- The held sign-in lasts ten minutes and finishes once: `401 auth.profile_completion_invalid` means the person signs in again. A refresh is never held.
+- `getProfile()` returns the person's answers in `profile`; `updateProfile({ firstName, lastName, profile, version })` changes them, `null` taking an optional answer away.
 
 ### Hosted Login (OAuth 2.0 and OIDC)
 
@@ -58,6 +130,7 @@ For either:
 - Redirect to `/oauth/authorize` with PKCE (S256), `state` and optionally `nonce`. Canopy redirects back with a `code`; a confidential client's backend exchanges it at `/oauth/token` with the client secret, a public client with its `client_id` and the PKCE verifier.
 - The application names the language of the hosted pages and emails: pass `ui_locales` (your app's language, `ui_locales=es`) on the authorize URL. The pages have no language links. Without it they follow the person's stored language, then the browser's, then the Environment's **Default Language**. Store a person's language on the identity or invitation with `locale` so the emails sent outside a sign-in use it too.
 - A browser still signed in to Canopy gets a code back with no form. `prompt=login` always shows the form; `prompt=none` shows no page and answers `login_required` or `interaction_required` when it cannot sign in silently.
+- The hosted sign-up and invitation pages ask the Environment's sign-up fields, and a person who owes a required answer is asked it on **Finish your profile** after the last step of the sign-in, before the code comes back. The application builds nothing for either; a silent request for that person answers `interaction_required`.
 - The token response is plain OAuth: `access_token`, `id_token` and an opaque `refresh_token`. Both JWTs carry `aud`, your `client_id`: verify the access token's issuer, audience and `type`.
 - Refresh with `grant_type=refresh_token` at `/oauth/token`. Sign out with both `/oauth/revoke` and the `end_session_endpoint` (with `id_token_hint`).
 - A standard OIDC library (for example `openid-client`) drives the flow; read endpoints from the issuer's discovery document rather than building URLs.
@@ -132,3 +205,12 @@ Each Environment is its own issuer: `https://<api origin>/environments/<environm
 In a browser, `checkPermission` (`@canopy-io/browser`) `usePermission` or `<Can>` (`@canopy-io/react`), and `CanopyPermissions` or `*canopyCan` (`@canopy-io/angular`) decide what a page shows: a button the person cannot use is hidden. They never authorize. Anyone can change what their own browser runs, and an answer is held until the token is refreshed, so a permission removed meanwhile can leave a control showing for up to about 15 minutes. The backend verifies the token and checks the permission on every request ([node.md](node.md), [nestjs.md](nestjs.md)).
 
 On a phone the same holds for the mobile SDKs' `checkPermission` and `checkPermissions`, and Flutter's `CanopyCan`: they decide what a screen shows, and anyone can change what their own phone runs.
+
+## A sign-up field or `metadata`
+
+Two places hold facts about a person, and they are not interchangeable:
+
+- **A sign-up field** is a question the person answers: a company, a team size, an agreement to the terms. Define it in the Environment's sign-up fields (part of its branding: the **Fields** tab of the Branding editor, or `signup_fields` on `PATCH /api/v1/branding`, the whole list in order, `null` for the default of email and password alone). Every form that creates a person asks it (the hosted pages, the embedded form, the Direct API), checks the answer, and keeps it on the identity in `profile`, apart from `metadata`. A required field is asked of everyone at their next sign-in, not only of new people. The person sees and changes their own answer where the field lets them (`person_can_see`, `person_can_edit`). Up to 20 fields of your own, which need hosted page customization on the Account's plan (Starter and up); the built-in `first_name` and `last_name` are on every plan. An OAuth client's own branding cannot carry the list (`400 oauth.client_signup_fields_invalid`).
+- **`metadata`** is what your backend decides: a plan, a tenant id, a flag. Only a secret API key writes it, the person never sees it, and nothing checks it.
+
+Ask the person through a field; never build an extra sign-up step of your own to collect it, and never copy an answer into `metadata`. Decide access on `metadata`, or on a field the person cannot edit: an answer the person may edit holds what they typed. A custom claim reads either one (`identity.metadata.<path>`, or `identity.profile.<key>` for a field of your own).

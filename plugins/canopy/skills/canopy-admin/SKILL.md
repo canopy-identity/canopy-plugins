@@ -1,6 +1,6 @@
 ---
 name: canopy-admin
-description: Administer a Canopy Account through the Canopy MCP server's tools: roles, permissions, people and their role assignments, the hierarchy, organizations, Environments, webhooks, SSO, MFA and sign-in settings. Use when the user asks to change or inspect their Canopy Account, Application or Environment rather than to write code, or when calling the canopy MCP server's tools.
+description: Administer a Canopy Account through the Canopy MCP server's tools: roles, permissions, people and their role assignments, the hierarchy, organizations, Environments, webhooks, SSO, MFA and sign-in settings, sign-up fields and people's answers to them. Use when the user asks to change or inspect their Canopy Account, Application or Environment rather than to write code, or when calling the canopy MCP server's tools.
 license: MIT
 ---
 
@@ -44,6 +44,17 @@ A phone app returns from sign-in on a verified `https` link only when its public
 - Only a public client may name one: any other answers `400 oauth.phone_app_requires_public_client`. The client type cannot change, so a confidential client's phone app needs a public client of its own.
 - The Environment's custom auth domain serves the two files a phone checks from these values within a minute. With no active custom auth domain the values are kept and no file is served: say so, and that the app uses a private-use scheme until the domain is active.
 - The return addresses go on the same client: `https://<custom auth domain>/app/<client_id>/callback` in `redirect_uris` and `https://<custom auth domain>/app/<client_id>/signed-out` in `post_logout_redirect_uris`. `redirect_uris` and `post_logout_redirect_uris` are replaced whole too: read the client first and send the addresses it already holds with the new ones.
+
+## Sign-up fields and a person's answers
+
+An Environment's sign-up fields are part of its branding: `signup_fields` in `ApiBrandingController_getBranding` and `ApiBrandingController_updateBranding`.
+
+- The list is sent whole, in order: `email` and `password` always, `first_name` and `last_name` only where the Environment should ask them (`{ "key": "first_name", "required": true }`), and up to 20 fields of its own, each with `key`, `type` (`short_text`, `long_text`, `number`, `dropdown`, `checkbox`), `label` and its settings (`required`, `help_text`, `person_can_see`, `person_can_edit`, `choices`, `max_length`, `min`, `max`, `pattern`, `pattern_message`). `null` returns to email and password alone. Read the list first and send it back with the change, with `If-Match` set to the branding's `version`.
+- A field left out of the list is removed, and saving deletes the answers people gave to it: treat it as a removal (below) and say so. A saved field's `key` and `type` cannot change.
+- A required field is asked of everyone who has not answered it at their next sign-in, not only of people who sign up after. Say so before marking one required.
+- Fields of the Environment's own need hosted page customization on the Account's plan (Starter and up): adding or changing one on Free answers `403 plan_feature_unavailable`. The names are on every plan. A list Canopy refuses answers `400 branding.signup_fields_invalid` with the field named. An OAuth client's own branding cannot carry the list (`400 oauth.client_signup_fields_invalid`).
+- A person's answers are the identity's `profile`, by field key, apart from `metadata`. `ApiIdentitiesController_getIdentityDetail` reads them, every field included; `ApiIdentitiesController_updateIdentity` changes only the answers `profile` names (`null` takes an optional one away), with `If-Match` set to the identity's `version`; `ApiIdentitiesController_createIdentity` takes `profile` too. A wrong answer is refused with `400 identity.profile_invalid`. Never write an answer into `metadata`.
+- A custom claim reads an answer with source `identity.profile.<key>`, set with `ApiTokenClaimsController_replaceTokenClaims` (read `ApiTokenClaimsController_getTokenClaims` first: it replaces the whole list).
 
 ## Parameters people guess wrong
 

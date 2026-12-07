@@ -125,6 +125,7 @@ export function SignInPage({ onDone }: { onDone: () => void }) {
 ```
 
 - Props: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen` (`"sign-in"` or `"sign-up"`), `organization` (an organization's id to sign straight into), `appearance` (published `--hp-*` tokens), `returnUrl`, `onSignedIn`, `onScreenChange`, and `className`, `style`, `id`, `fallback`. Rendering again with the same props sends nothing; a new `organization` mounts the form again.
+- Sign-up and accepting an invitation ask the Environment's sign-up fields, read from the Environment with nothing to configure. A sign-in whose person owes a required answer shows **Finish your profile** (`onScreenChange` is called with `"finish-profile"`) and calls `onSignedIn` only once it is answered. The `start()` above shares its run with the form, so a social or SSO return held that way also lands on that screen.
 - The hooks read the Hosted Login provider, not this session: read it from `direct`, and call your API with `await direct.getAccessToken()`. Your API verifies it with the Environment's id as `audience`.
 - When the Environment's **Auth email links land on** is the app's origin, route `/verify-email`, `/reset-password` and `/accept-invite` to a page that renders the same form, outside any sign-in guard: it finishes the emailed link, and accepts an invitation ([choosing.md](choosing.md), "The embedded sign-in form").
 
@@ -156,6 +157,7 @@ export function AccountPage() {
 - Props: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen` (`"security"` or `"profile"`), `appearance`, `returnUrl` (where linking a social account comes back to: one of the Environment's **Redirect URLs**), `onSessionEnded` (with `{ reason }`, `"ended"` or `"signed-out-everywhere"`), `onScreenChange`, and `className`, `style`, `id`, `fallback`.
 - The form calls `direct.start()` itself, which also finishes a social account link the page came back from. If the page calls `start()` too, call it in an effect, after the form has mounted.
 - A rename or a new address made in the form reaches `direct.getIdentity()` and the snapshot with no request of their own.
+- The **Profile** tab holds the name and the person's answers to the sign-up fields they may see, saved together from one save bar; a field the person may not edit is read-only. To read the answers yourself, `await direct.getProfile()` returns them in `profile`.
 
 ## Calling your API
 

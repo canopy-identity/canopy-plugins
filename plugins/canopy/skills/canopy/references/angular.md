@@ -185,6 +185,7 @@ export class SignInPage {
 ```
 
 - Inputs: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen`, `organization` (an organization's id to sign straight into), `appearance`, `returnUrl`; outputs `(signedIn)` and `(screenChange)`, which run change detection with or without zone.js. Change detection with the same inputs sends nothing; a new `organization` mounts the form again.
+- Sign-up and accepting an invitation ask the Environment's sign-up fields, read from the Environment with nothing to configure. A sign-in whose person owes a required answer shows **Finish your profile** (`(screenChange)` emits `"finish-profile"`) and emits `(signedIn)` only once it is answered. The `start()` above shares its run with the form, so a social or SSO return held that way also lands on that screen.
 - `CanopyAuth`, `CanopyPermissions`, the guard and the interceptor read the Hosted Login session, not this one: call your API with `await direct.getAccessToken()`. Your API verifies it with the Environment's id as `audience`.
 - When the Environment's **Auth email links land on** is the app's origin, add routes for `verify-email`, `reset-password` and `accept-invite` that render the same form, with no `canopyAuthGuard`: it finishes the emailed link, and accepts an invitation ([choosing.md](choosing.md), "The embedded sign-in form").
 
@@ -225,6 +226,7 @@ export class AccountPage {
 
 - Inputs: `client` (or `publishableKey` and `baseUrl`), `language`, `initialScreen` (`"security"` or `"profile"`), `appearance`, `returnUrl` (where linking a social account comes back to: one of the Environment's **Redirect URLs**); outputs `(sessionEnded)` (with `{ reason }`, `"ended"` or `"signed-out-everywhere"`) and `(screenChange)`.
 - The form calls `direct.start()` itself once it has mounted, which also finishes a social account link the page came back from, so the account page does not call it. A `start()` run before the form mounts claims the link, but the form then opens without saying whether it was made.
+- The **Profile** tab holds the name and the person's answers to the sign-up fields they may see, saved together from one save bar; a field the person may not edit is read-only. To read the answers yourself, `await direct.getProfile()` returns them in `profile`.
 
 ## Organizations
 

@@ -6,7 +6,7 @@ license: MIT
 
 # Matching the hosted pages to a design
 
-Canopy draws the sign-in, sign-up, password, MFA and account pages itself (the **hosted pages**). Each Environment has one **branding** that styles them. You change it through the `canopy` MCP server: `ApiBrandingController_getBranding`, `ApiBrandingController_updateBranding`, `ApiBrandingController_uploadImage`, `ApiBrandingController_previewLink`, `ApiBrandingController_preview`, `ApiBrandingController_getPreviewPages` and `ApiBrandingController_getFonts`. Branding changes the look only: which fields a page has and their order are Canopy's.
+Canopy draws the sign-in, sign-up, password, MFA and account pages itself (the **hosted pages**). Each Environment has one **branding** that styles them. You change it through the `canopy` MCP server: `ApiBrandingController_getBranding`, `ApiBrandingController_updateBranding`, `ApiBrandingController_uploadImage`, `ApiBrandingController_previewLink`, `ApiBrandingController_preview`, `ApiBrandingController_getPreviewPages` and `ApiBrandingController_getFonts`. Branding changes the look. The one exception is `signup_fields`, the questions the sign-up page asks and their order, which is part of the same branding but is not a matter of look: leave it as it is unless the user asks for different questions (the `canopy-admin` skill covers it).
 
 ## The flow
 
@@ -58,7 +58,7 @@ Pick the curated font that matches the design's font by name (`Inter` is `inter`
 
 - **No files from CSS.** `custom_css` is refused when it loads anything: `@import`, `@font-face`, `url()`, `src()`, `image()`, `image-set()`. Fonts go in `body_font` and `heading_font`; images are uploaded into the logo, favicon, background and panel image fields.
 - **Only published names.** A `--hp-*` token or `hp-*` class not in [references/hosted-css.md](references/hosted-css.md) is Canopy's own and can change; never style it. Names starting with `--_hp-` are refused.
-- **Layout is the settings'.** A card or a split page. Fields cannot be moved, added or hidden.
+- **Layout is the settings'.** A card or a split page. CSS cannot move, add or hide a field: the sign-up page's fields and their order are `signup_fields`.
 - **Plan.** Everything beyond the product name, logo, favicon, primary and background colors and links needs the `hosted_page_customization` plan feature (Starter and above). A `403` with `plan_feature_unavailable` means the Account's plan lacks it: tell the user rather than retrying.
 - **Page templates** (`page_template`) wrap the form in the customer's own HTML page, header and footer included, but apply only on a verified custom auth domain and can run scripts on the sign-in page. Suggest one only when the user wants their site's own header and footer around the form, and never write scripts into it.
 

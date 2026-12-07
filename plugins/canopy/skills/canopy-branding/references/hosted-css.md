@@ -100,15 +100,15 @@ A class takes any CSS property. The pages' own styles sit in a cascade layer bel
 
 - **The page:** `.hp-col`, `.hp-card`, `.hp-brand`, `.hp-wordmark`, `.hp-head`, `.hp-sub`, `.hp-context`, `.hp-identity`, `.hp-mark`
 - **The split layout:** `.hp-split`, `.hp-side`, `.hp-side-heading`, `.hp-side-text`
-- **Fields:** `.hp-body`, `.hp-field`, `.hp-label`, `.hp-optional`, `.hp-hint`, `.hp-input`, `.hp-input--error`, `.hp-input--readonly`, `.hp-show`, `.hp-field-error`, `.hp-check`
+- **Fields:** `.hp-body`, `.hp-field`, `.hp-label`, `.hp-optional`, `.hp-hint`, `.hp-input`, `.hp-input--error`, `.hp-input--readonly`, `.hp-input--area` (a long text field), `.hp-input--select` (a dropdown), `.hp-show`, `.hp-count` (a text field's character count), `.hp-field-error`, `.hp-check`, `.hp-pair` (first and last name side by side)
 - **Buttons and links:** `.hp-button`, `.hp-button--primary`, `.hp-button--secondary`, `.hp-button--social`, `.hp-button--small`, `.hp-social`, `.hp-social__item`, `.hp-link`, `.hp-links`, `.hp-divider`
-- **Alerts:** `.hp-alert`, `.hp-alert--error`, `.hp-alert--success`, `.hp-alert--warning`, `.hp-alert-title`
+- **Alerts:** `.hp-alert`, `.hp-alert--error`, `.hp-alert--success`, `.hp-alert--warning`, `.hp-alert-title`, `.hp-errors` (the list of refused fields above a form)
 - **Around the card:** `.hp-footer`, `.hp-attribution`, `.hp-custom-header`, `.hp-custom-notice`, `.hp-custom-footer`
-- **The multi-factor and security pages:** `.hp-method`, `.hp-choice`, `.hp-codes`, `.hp-qr`, `.hp-copy`, `.hp-rows`, `.hp-row`, `.hp-section`, `.hp-badge`
+- **The multi-factor and security pages:** `.hp-method`, `.hp-choice`, `.hp-codes`, `.hp-qr`, `.hp-copy`, `.hp-rows`, `.hp-row`, `.hp-section`, `.hp-badge`, `.hp-save-bar` (the **Profile** tab's save bar)
 
 ## Pages and providers
 
-Start a rule with a page's name to style one page: `[data-page="register"] .hp-card { padding: 40px; }`. The pages: `login`, `register`, `verify-first`, `forgot-password`, `reset-password`, `verify-email`, `mfa-challenge`, `mfa-enroll`, `mfa-enrollment-codes`, `security`, `security-account`, `security-add-factor`, `security-remove-factor`, `security-codes-regen`, `accept-invite`, `logout`, `sso-continue`, `sso-error`, `sso-test-result`, `social-test-result`, `form-expired`, `setup-expired`, `broken-sign-in-request`, `email-change-sign-in`.
+Start a rule with a page's name to style one page: `[data-page="register"] .hp-card { padding: 40px; }`. The pages: `login`, `register`, `finish-profile`, `verify-first`, `forgot-password`, `reset-password`, `verify-email`, `mfa-challenge`, `mfa-enroll`, `mfa-enrollment-codes`, `security`, `security-account`, `security-add-factor`, `security-remove-factor`, `security-codes-regen`, `accept-invite`, `logout`, `sso-continue`, `sso-error`, `sso-test-result`, `social-test-result`, `form-expired`, `setup-expired`, `broken-sign-in-request`, `email-change-sign-in`.
 
 A social sign-in button's form names its provider: `[data-provider="google"]`; the passkey button's is `[data-provider="passkey"]`.
 

@@ -26,6 +26,22 @@ Signing people in with Google through `passport`, NextAuth or the provider's own
 
 Moving from Hosted Login to the Direct API so the sign-in page can use the product's logo, colors, fonts, wording or its own CSS takes on MFA, passkeys, social sign-in, organization policy and account recovery, which the hosted pages already do. Brand the hosted pages instead (`/api/v1/branding`, [node.md](node.md)), per app where apps differ; when the sign-in must be on the product's own page, use the embedded form, which wears the same branding ([choosing.md](choosing.md)). Saving branding without reading the fonts and text keys lists, or without previewing, guesses at ids and wording the API then refuses.
 
+## A sign-up form of your own beside Canopy's
+
+An extra page after sign-up that asks for a company or an agreement to the terms, saved to the app's own table or to `metadata`, misses everyone who signs up another way (a social provider, an emailed code, single sign-on, an invitation), checks nothing the same way twice, and asks nobody who already exists. Define the question as a sign-up field instead (`signup_fields` on `PATCH /api/v1/branding`, or the **Fields** tab of the Branding editor): every form asks it, a required one is asked of everyone at their next sign-in, and the answer is kept on the identity in `profile` ([choosing.md](choosing.md), "A sign-up field or `metadata`").
+
+## A person's answers written into `metadata`
+
+Writing what the person typed into `metadata`, from the app's own form or its backend, mixes what the person said with what the backend decided, and a custom claim read from `metadata` then carries text the person chose. Answers belong in `profile`, which `GET /api/v1/identities/:id/detail` returns and `PATCH /api/v1/identities/:id` changes by field key; `metadata` holds only what your backend sets. Nothing written to `metadata` becomes an answer, and replacing `metadata` never changes one.
+
+## The held sign-in ignored
+
+A Direct API sign-in can answer `requires_profile_completion: true` with `profile_completion` (`completion_token`, `fields`, `expires_at`) and no tokens, after every factor has cleared, for a person who owes an answer to a required sign-up field; in `@canopy-io/browser` it is the step `profile-completion-required`. Code that reads `access_token` from every `200`, or whose `switch` over `SignInStep` has no branch for it, leaves the person stuck with no session. Ask the fields it lists and send them with `completion_token` to `POST /v1/identity/auth/login/profile` (`completeProfile` in the browser client), which answers the session the sign-in would have ([choosing.md](choosing.md), "A form of your own"). A refresh is never held; through Hosted Login a silent request for that person answers `interaction_required`, and the hosted pages ask the fields.
+
+## A name the sign-up fields do not ask
+
+With nothing saved, sign-up asks for an email and a password alone. Sending `first_name` or `last_name` to `/register`, `/accept-invite` or `signUp` while the Environment's list does not hold it is refused with `400 auth.signup_fields_invalid` (code `not_asked`), as is a `profile` key that is no field. Read `signup_fields` from `GET /v1/identity/auth/config` (`getConfig()`) and send only what it lists, or add the names to the list.
+
 ## A sign-in `state` that is not tied to the browser
 
 A social sign-in's `state` kept in a server-side set or map of pending states, and accepted from any request that presents one, protects nothing: an attacker starts a sign-in with their own provider account, takes the `state` and `sso_token` from their own return URL, and sends someone else that link, who ends up signed in as the attacker. Keep the `state` in the browser that started the sign-in (an httpOnly, `SameSite=Lax` cookie, or that browser's session) and compare against it on return.

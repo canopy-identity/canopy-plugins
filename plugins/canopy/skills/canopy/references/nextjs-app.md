@@ -136,6 +136,7 @@ export default async function SignInPage({
 `signInFormProps()` is async: always `{...await signInFormProps()}`. It hands the form the publishable key, Canopy's origin, the proxy's route and who the session cookie names (`identity`), never a token or a secret. After a sign-in the form goes to `returnTo`, a path on the app's site, and refreshes the route so server components render signed in.
 
 - `organization` (an organization's id) signs straight into it; `returnUrl` is where a social or SSO sign-in comes back to, one of the Environment's **Redirect URLs**.
+- Sign-up and accepting an invitation ask the Environment's sign-up fields, with nothing to configure. A sign-in whose person owes a required answer shows **Finish your profile** (`onScreenChange` is called with `"finish-profile"`): the proxy forwards `POST …/login/profile`, and seals the session into the cookie, and the form goes to `returnTo`, only once the answers are saved. Through Hosted Login the hosted pages ask the same fields before the callback.
 - The proxy also forwards the form's invitation and emailed-link calls. When the Environment's **Auth email links land on** is the app's origin, render the same form at `app/verify-email/page.tsx`, `app/reset-password/page.tsx` and `app/accept-invite/page.tsx`, outside `protect`, before changing that setting. An invitation is accepted with the session cookie's person when they are the one invited, and someone signed in as another person is offered **Sign out**.
 
 ## The account page
@@ -180,6 +181,8 @@ export default async function AccountPage() {
 ```
 
 `accountFormProps()` is async, and hands the form the same values as `signInFormProps()`. `<AccountForm>` also takes `language`, `initialScreen` (`"security"` or `"profile"`), `appearance`, `returnUrl`, `onScreenChange`, `fallback` and `className`.
+
+The **Profile** tab holds the name and the person's answers to the sign-up fields they may see, saved together from one save bar. A server component that needs an answer reads it with an API key from the identity's detail (`GET /api/v1/identities/:id/detail`, in `profile`; [node.md](node.md)).
 
 ## Client components
 

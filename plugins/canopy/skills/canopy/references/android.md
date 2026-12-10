@@ -2,7 +2,9 @@
 
 An Android app signs in through Hosted Login as a **public** OAuth client: it has a client ID and no secret, opens Canopy's hosted sign-in in a Custom Tab, and PKCE binds the answer to the app that asked. The Kotlin library `com.canopy-io:canopy-android`, from Maven Central, runs all of it: the Custom Tab, PKCE, the code exchange and the ID token's checks, the session encrypted under an Android Keystore key, refresh, sign-out and permission checks. Never put the sign-in in a `WebView`, and never build the OAuth flow beside it.
 
-Android 7.0 (API level 24) or later. Its calls are suspend functions: call them from a coroutine. Installing it adds `kotlinx-coroutines` and AndroidX Browser, for the Custom Tab.
+The library also signs a person in inside the app, with no browser: `com.canopyio.CanopyDirectClient` on Canopy's Direct API with a publishable key marked native, and the second library `com.canopy-io:canopy-android-ui`, whose embedded sign-in form (`CanopySignIn`) and account form (`CanopyAccount`) are drawn in Jetpack Compose over it ("Sign-in inside the app: the embedded forms" below). [choosing.md](choosing.md), "Phone apps", says when to take which. Never draw the sign-in screens or call `/v1/identity/auth/*` by hand when the form does it.
+
+Android 7.0 (API level 24) or later. Its calls are suspend functions: call them from a coroutine. Installing it adds `kotlinx-coroutines`, AndroidX Browser, for the Custom Tab, and AndroidX Credential Manager with its Google Play services artifact, for the Direct API client's passkey prompts.
 
 ## Set up, once per Environment
 
@@ -32,9 +34,13 @@ android {
 }
 
 dependencies {
-    implementation("com.canopy-io:canopy-android:0.2.1")
+    implementation("com.canopy-io:canopy-android:0.3.0")
+    // Only for the embedded sign-in and account forms, at the same version:
+    implementation("com.canopy-io:canopy-android-ui:0.3.0")
 }
 ```
+
+`canopy-android-ui` adds Compose UI, Compose Foundation and AndroidX Lifecycle's ViewModel, and depends on no Material. An app that signs in through Hosted Login, or draws its own form on `CanopyDirectClient`, leaves it out: installing only `canopy-android` brings in no Compose.
 
 The library's manifest, merged into the app's, declares the `INTERNET` permission and `com.canopyio.CanopyRedirectActivity`, which receives every address on that scheme. The build fails at manifest merging when the placeholder is not set.
 
@@ -455,3 +461,187 @@ Every failure is a `CanopyError`:
 - `CanopyError.Unreachable`: no answer could be read from `url` (no network, or an answer that did not decode). Nothing changed; offer to try again.
 - `CanopyError.UnsupportedRedirectUri`: the redirect or post-logout address cannot receive an answer on Android (an `http` address, for example). Use a private-use scheme or a verified App Link.
 - `restoreSession()` throws the store's own error, not a `CanopyError`, when the stored session cannot be read; the session stays unread and `LOADING`, and the next call that needs it reads again (and throws that error if it still cannot).
+
+## Sign-in inside the app: the embedded forms
+
+`com.canopy-io:canopy-android-ui` draws Canopy's sign-in and account screens in Jetpack Compose, in the Environment's look, wording and languages, over a `CanopyDirectClient`: signing in by password, emailed code, passkey, single sign-on or a social provider, signing up with the Environment's sign-up fields, verifying the address and resetting the password (by code or by link), a second factor and setting one up, recovery codes, **Finish your profile**, and invitations. Where the Environment requires a CAPTCHA, the form solves it on the device. It reads the Environment's configuration, wording and look at run time, so a change saved in the Developer Console reaches the app with no release. It follows the device's dark theme, font size and TalkBack.
+
+### Set up, once per Environment
+
+1. A publishable key marked native: **Access Control → Integrations → Publishable Keys**, **Create Key**, **Used by** set to **Native**. A native key's session returns the refresh token in the response body, which the client keeps encrypted under an Android Keystore key. The key is not a secret.
+2. For single sign-on and social sign-in (and linking a social account in the account form): a return address on the `canopyRedirectScheme` scheme, such as `com.example.app:/sso`, under **Redirect URLs** (**Tenant → Authentication**, the **Allowed URLs** tab), passed to the form as `returnUrl`. `com.canopyio.CanopyRedirectActivity` receives it; an `https` App Link added to its intent filter works too. Without it those buttons are absent. They open a Custom Tab; closing it returns to the same screen.
+3. For passkeys: "Passkeys in the form" below.
+4. The app's API verifies the form's access tokens with the Environment's id as `audience`: a Direct API token's `aud` is the Environment's id, never a client id. An API that also takes the app's Hosted Login tokens lists both, `[clientId, environmentId]` ([node.md](node.md)).
+
+### The client and the sign-in form
+
+```kotlin
+import android.app.Application
+import com.canopyio.CanopyDirectClient
+
+class App : Application() {
+    lateinit var direct: CanopyDirectClient
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+
+        // One client for the app's life, with the native publishable key and
+        // the Direct API's address: Canopy's, or your custom auth domain.
+        direct =
+            CanopyDirectClient(
+                context = this,
+                publishableKey = "<native publishable key>",
+                baseUrl = "https://auth.canopy-io.com",
+                onSessionEnd = { _ ->
+                    // Canopy refused a refresh or the session was revoked.
+                    // The snapshot already reads SIGNED_OUT.
+                },
+            )
+    }
+}
+```
+
+```kotlin
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.canopyio.CanopyDirectClient
+import com.canopyio.SessionSnapshot
+import com.canopyio.ui.CanopyColorPair
+import com.canopyio.ui.CanopyFormAppearance
+import com.canopyio.ui.CanopySignIn
+import com.canopyio.ui.CanopySignInOptions
+import com.canopyio.ui.CanopySignInOutcome
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class DirectSessionViewModel(private val direct: CanopyDirectClient) : ViewModel() {
+    private val _snapshot = MutableStateFlow<SessionSnapshot?>(null)
+    val snapshot: StateFlow<SessionSnapshot?> = _snapshot.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                direct.changes().collect { _snapshot.value = direct.getSnapshot() }
+            }
+
+            try {
+                // At launch: trade the refresh token kept from the last run.
+                direct.start()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The restore could not finish. Nothing is settled; the next
+                // call that needs a token tries again.
+            }
+
+            _snapshot.value = direct.getSnapshot()
+        }
+    }
+}
+
+@Composable
+fun SignedInPerson(model: DirectSessionViewModel) {
+    val snapshot by model.snapshot.collectAsState()
+
+    // A Direct API session names the person in identity. Its claims is null.
+    Text(snapshot?.identity?.email ?: "Signed in")
+}
+
+@Composable
+fun SignInScreen(client: CanopyDirectClient, showHome: () -> Unit, close: () -> Unit) {
+    CanopySignIn(
+        client,
+        options = CanopySignInOptions(returnUrl = "com.example.app:/sso", showsCancel = true),
+        // The library uses no Material: pass the app's theme colors itself.
+        appearance =
+            CanopyFormAppearance(
+                accent = CanopyColorPair(MaterialTheme.colorScheme.primary),
+                controlRadius = 12f,
+            ),
+    ) { outcome ->
+        when (outcome) {
+            // The session is the client's: nothing to store.
+            is CanopySignInOutcome.SignedIn -> showHome()
+            CanopySignInOutcome.Cancelled -> close()
+            // The form could not load, and shows a way to try again.
+            is CanopySignInOutcome.Failed -> Unit
+        }
+    }
+}
+```
+
+- Show the person from `snapshot.identity` (`identity?.email`). A Direct API session's `claims` is `null`, so an app moving from `CanopyClient` replaces every `claims` read with `identity`.
+- `CanopyDirectClient(context, publishableKey, baseUrl, tokenStore, onSessionEnd)`: `baseUrl` is `https://auth.canopy-io.com` or the Environment's custom auth domain. `start()` answers `DirectSignInResult.Step` (signed in) or `DirectSignInResult.SignedOut`; given the address a single sign-on, social sign-in or account link returned to, `start(url)` finishes it.
+- `CanopySignIn(client, modifier, start, options, appearance, onOutcome)`. `start` is `CanopySignInStart.SignIn` (the default), `CanopySignInStart.SignUp`, or `CanopySignInStart.Link(url)` for an emailed link ("Emailed links" below); changing it starts the form over there.
+- `CanopySignInOptions` sets `language` (else the device's first language the Environment offers, else its default), `organization` (an organization's id to sign straight into), `returnUrl`, `showsCancel` (a **Cancel** for a form the app presents) and `onScreenChange` (each `CanopySignInScreen`, such as `LOGIN`, `MFA_CHALLENGE` or `FINISH_PROFILE`).
+- `onOutcome` is called on the main thread with `CanopySignInOutcome.SignedIn` (its `identity` and `mfaEnrollmentPending`) once a session is open, `Cancelled` when the person presses **Cancel**, or `Failed` (its `error`) when the form could not load the Environment's configuration, wording or look. Every other refusal is shown inside the form: show none of your own.
+- The form fills the space it is given, draws its own background, scrolls above the keyboard and never closes itself: the app moves on from `onOutcome`. Draw it inside an activity or fragment, whose view model store holds it. It keeps its place through a rotation and comes back after the process is ended, never with a password, code or token. On a screen with its own back link, the system back does what that link does; elsewhere back is the app's. In an app built with views, `CanopySignInView(context)` is the same form, with `client`, `start`, `options`, `appearance` and `onOutcome` as properties.
+- Insets: its content keeps clear of the system bars, the cutout and the keyboard through the window insets no ancestor has consumed. A parent that pads it by hand with `PaddingValues` (a `Scaffold`'s inner padding) also calls `consumeWindowInsets` with them.
+- The branding's support, terms and privacy links and the attribution mark are drawn under the form; its notice and footer content are not. Put what they say on your own screen around the form.
+
+### The session
+
+The form's session is the client's, on the same session layer as `CanopyClient`: the refresh token in the app's private, no-backup storage, encrypted under an Android Keystore key, the access token in memory, refreshed within 60 seconds of expiring, one refresh at a time. `getAccessToken()`, `refresh()`, `getSnapshot()`, `changes()`, `getAccessTokenClaims()`, the permission checks (`checkPermission`, `checkPermissions`, `getPermissionState`, `listPermissions`) and `listOrganizations()` answer as they do on `CanopyClient` (the sections above). The differences:
+
+- The snapshot names the person in `identity` (`DirectIdentity`: `id`, `email`, `firstName`, `lastName`), and `getIdentity()` reads it; `claims` is for a Hosted Login session.
+- `switchOrganization(organizationId)` moves the session into another organization, with no browser.
+- `signOut()` forgets the session, then asks Canopy to end it, with no browser page. Only no answer at all throws (`CanopyError.Unreachable`), since the session may still stand at Canopy.
+- A `CanopyClient` does not read this session, nor this client the Hosted Login one: each keeps its own. Read the session from the client that signed the person in.
+- Beyond the Hosted Login codes, `CanopyError.Refused` can carry `passkey_cancelled` (the person closed the system's prompt, or no key answers: show nothing) or `passkey_failed` (the device cannot run it); neither has a `status`.
+
+### Emailed links
+
+Verification, password-reset and invitation emails open Canopy's hosted pages unless the Environment's **Auth email links land on** (**Tenant → Authentication**, the **Allowed URLs** tab; `authLinksBaseUrl` in `getConfig()`) is your own domain. Then they link to `/verify-email`, `/reset-password` and `/accept-invite` there with `?token=`. Declare an App Link for those paths on the activity that shows the form, and pass the address it was opened with as `CanopySignInStart.Link(intent.data.toString())`. Handle all three before changing the setting. A forgotten password started in the form is reset with an emailed code, with no link.
+
+### Appearance
+
+The form wears the Environment's branding, read as values (`getTheme()`: colors for both looks, fonts by family, corner radius, card, logo). The hosted pages' **Custom CSS**, **Page Template**, header, notice and footer content and background images never reach it. `CanopyFormAppearance` lays the app's values over the Environment's look: `colorScheme` (`CanopyColorScheme.LIGHT` or `DARK`), `accent`, `buttonText`, `background`, `surface` and `text` (each a `CanopyColorPair`, one color or a light and a dark one), `controlRadius` and `cardRadius` in dp, `headingFontFamily` and `bodyFontFamily` (`FontFamily`), and a `logo` painter. A value left `null` keeps the Environment's. To match the app's Material 3 theme, pass colors from `MaterialTheme.colorScheme`; an app that picks light or dark itself passes the same choice as `colorScheme`.
+
+### Passkeys in the form
+
+Passkeys need Android 9 (API level 28) or later. With a native key, every passkey call runs under the domain the phone trusts the app with, and Canopy accepts an answer only from the Environment's own apps:
+
+1. A relying party a phone can use: the Environment's **Relying-party id**, once its domain serves `/.well-known/assetlinks.json` granting the app `delegate_permission/common.get_login_creds` and **Use this domain for passkeys in phone apps** is turned on beside it (**Phone app files** under **Passkey relying party** shows what to serve); otherwise the Environment's active custom auth domain, which serves the file itself. With neither, the app has no passkeys.
+2. The app named on an active public OAuth client: **Phone app**, **Android package name** and the **Android certificate fingerprints** of every certificate that signs a build people install (`android_app` over the API). The same app signed with another certificate is refused.
+
+`getConfig().nativePasskeysAvailable` is `true` once both hold. The form shows a passkey sign-in, a passkey or security key for a second factor, and adding a sign-in passkey only while it is `true` and the device runs Android 9 or later; otherwise those controls are absent. A form of your own checks the same: while it is `false`, every passkey call is refused with `403 auth.native_passkeys_unavailable`. A passkey made for another domain, such as one made on the hosted pages on Canopy's own address, is not offered in the app.
+
+### The account form
+
+`CanopyAccount` is the person's own security settings and profile for someone signed in on a `CanopyDirectClient`: the address (changed with a code sent to the new one), the password, sign-in passkeys, linked social accounts, second factors and recovery codes, sessions and trusted devices, and **Profile** with the sign-up fields they may see. It asks **Verify it's you** before each change that needs it, and saves the profile with its version. A person signed in through Hosted Login is sent to Canopy's hosted security page instead.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import com.canopyio.CanopyDirectClient
+import com.canopyio.ui.CanopyAccount
+import com.canopyio.ui.CanopyAccountOptions
+
+@Composable
+fun AccountScreen(client: CanopyDirectClient, showSignIn: () -> Unit) {
+    CanopyAccount(
+        client,
+        options = CanopyAccountOptions(returnUrl = "com.example.app:/sso"),
+    ) { _ ->
+        // SESSION_ENDED or SIGNED_OUT_EVERYWHERE: the form says so and goes
+        // nowhere, so the app moves on.
+        showSignIn()
+    }
+}
+```
+
+- `CanopyAccountOptions` sets `language`, `initialScreen` (`CanopyAccountStart.SECURITY`, the default, or `PROFILE`), `returnUrl` (without it no provider is offered to link) and `onScreenChange`. `appearance` is the sign-in form's `CanopyFormAppearance`.
+- `onOutcome` is called once, on the main thread: `CanopyAccountOutcome.SESSION_ENDED` when there is no session or it ends while the form is open, `SIGNED_OUT_EVERYWHERE` when the person signs out everywhere with this device included. Every other refusal stays inside the form. There is no **Cancel**: the app's own navigation leaves it. In an app built with views, `CanopyAccountView(context)`.
+
+### A form of your own
+
+An app that must draw its own screens calls `CanopyDirectClient` and never the routes: `signInWithPassword`, `signInWithEmailCode` (after `requestEmailCode`), `signInWithPasskey` and `signUp` each answer a `SignInStep` (`signInWithSso` and `signInWithSocial` open a Custom Tab and answer a `DirectSignInResult`), and a `when` over it needs every case: `SignedIn`, `MfaRequired` (`verifyMfaCode`, `verifyMfaWebAuthn`), `MfaEnrollmentRequired` (`enrollTotp`, `enrollWebAuthn`), `ProfileCompletionRequired` (`completeProfile`; no session until it answers) and `VerifyEmail`. `getConfig()` says which ways in to offer, `solveCaptcha()` answers a required CAPTCHA, and a refusal's `signupFieldProblems` names each refused field. The account screens use `getProfile`, `updateProfile`, `getSecurity`, the `stepUpWith…` calls and the rest; the client holds a step-up proof in memory only.

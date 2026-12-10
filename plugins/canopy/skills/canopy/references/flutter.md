@@ -2,7 +2,9 @@
 
 A Flutter app on iOS and Android signs in through Hosted Login as a **public** OAuth client: it has a client ID and no secret, opens Canopy's hosted sign-in in the system browser (the browser sheet on iOS, a Custom Tab on Android), and PKCE binds the answer to the app that asked. The plugin `canopy_flutter`, from pub.dev, runs all of it over Canopy's native SDK for each platform ([ios.md](ios.md), [android.md](android.md)), which keeps the session and the tokens. Dart receives the access token only when it asks with `getAccessToken()`; the refresh token and the ID token never leave the native side. Never put the sign-in in a web view, and never build the OAuth flow beside it.
 
-Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24) or later. The Dart package depends on nothing beyond the Flutter SDK; installing it adds the native SDKs to the app.
+The plugin also signs a person in inside the app, with no browser: `CanopyDirectClient` on Canopy's Direct API with a publishable key marked native, and the embedded sign-in form (`CanopySignIn`) and account form (`CanopyAccount`) drawn as Flutter widgets over it ("Sign-in inside the app: the embedded forms" below). [choosing.md](choosing.md), "Phone apps", says when to take which. Never draw the sign-in screens or call `/v1/identity/auth/*` by hand when the form does it.
+
+Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24) or later. The Dart package depends on nothing beyond the Flutter SDK; installing it adds the native SDKs to the app, `canopy-ios` 0.4.0 and `canopy-android` 0.3.0, pinned exactly by the plugin.
 
 ## Set up, once per Environment
 
@@ -22,8 +24,10 @@ In `pubspec.yaml`, at an exact version:
 
 ```yaml
 dependencies:
-  canopy_flutter: 0.2.2
+  canopy_flutter: 0.3.0
 ```
+
+The embedded forms are in the same package: there is nothing more to install for them.
 
 **Android.** In `android/app/build.gradle.kts`, compile against API level 36 or later (it changes neither `minSdk` nor `targetSdk`), build with Kotlin 2.3 or later, and set the `canopyRedirectScheme` manifest placeholder to the scheme of the redirect address. The Android SDK's manifest, merged into the app's, declares the activity that receives every address on that scheme, and the build fails at manifest merging when the placeholder is not set:
 
@@ -477,3 +481,198 @@ Every failure is a `CanopyException`:
 - `CanopyRefusedException`: Canopy answered and refused, or the client refused what it was handed. Branch on `code`: an OAuth error (`invalid_grant`, `invalid_scope`, `login_required`), the API's code (`request.rate_limited`, with `retryAfterSeconds`), or the client's own (`state_mismatch`: the answer was for a sign-in this client did not start; `invalid_token`: the ID token failed its checks; `invalid_issuer`: the discovery document cannot be used, so check the issuer; `server_error`, which also covers a failure on the device that is not Canopy's; `session_changed`: the person signed out while a sign-in or refresh was finishing, and nothing was kept). `needsSignIn` is true for `login_required`, `interaction_required` and `consent_required`, the answers to a `CanopyPrompt.none` sign-in that needs the person: show the sign-in button, never retry silently.
 - `CanopyUnreachableException`: no answer could be read from `url` (no network, or an answer that did not decode). Nothing changed; offer to try again.
 - `CanopyUnsupportedRedirectException`: the redirect or post-logout address cannot receive an answer on this platform: an `https` address on iOS before 17.4, or an `http` one. Use a private-use scheme, or a verified link with the app's iOS minimum deployment target at 17.4.
+
+## Sign-in inside the app: the embedded forms
+
+`CanopySignIn` and `CanopyAccount` draw Canopy's sign-in and account screens as Flutter widgets, in the Environment's look, wording and languages, over a `CanopyDirectClient`: signing in by password, emailed code, passkey, single sign-on or a social provider, signing up with the Environment's sign-up fields, verifying the address, resetting the password, a second factor and setting one up, recovery codes, **Finish your profile**, and invitations. Where the Environment requires a CAPTCHA, the form solves it on the device. It reads the Environment's configuration, wording and look at run time, so a change saved in the Developer Console reaches the app with no release. It works under `MaterialApp`, `CupertinoApp` or a bare `WidgetsApp`.
+
+### Set up, once per Environment
+
+1. A publishable key marked native: **Access Control → Integrations → Publishable Keys**, **Create Key**, **Used by** set to **Native**. A native key's session returns the refresh token in the response body, which the native SDK keeps (the Keychain on iOS, encrypted under an Android Keystore key on Android); it never reaches Dart. The key is not a secret.
+2. For single sign-on and social sign-in (and linking a social account in the account form): a return address on the `canopyRedirectScheme` scheme, such as `com.example.app:/sso`, under **Redirect URLs** (**Tenant → Authentication**, the **Allowed URLs** tab), passed to the form as `returnUrl`. Without it those buttons are absent. They open the browser sheet on iOS and a Custom Tab on Android; closing the browser returns to the same screen.
+3. For passkeys: "Passkeys in the form" below.
+4. The app's API verifies the form's access tokens with the Environment's id as `audience`: a Direct API token's `aud` is the Environment's id, never a client id. An API that also takes the app's Hosted Login tokens lists both, `[clientId, environmentId]` ([node.md](node.md)).
+
+### The client and the sign-in form
+
+```dart
+import 'package:canopy_flutter/canopy_flutter.dart';
+import 'package:flutter/widgets.dart';
+
+// One client for the app's life, with the native publishable key and the
+// Direct API's address: Canopy's, or your custom auth domain.
+final direct = CanopyDirectClient(
+  publishableKey: '<native publishable key>',
+  baseUrl: 'https://auth.canopy-io.com',
+  onSessionEnd: (error) {
+    // Canopy refused a refresh or the session was revoked. The snapshot
+    // already reads signed out, and changes emits it.
+  },
+);
+
+Future<void> restoreAtLaunch() async {
+  try {
+    // Trade the refresh token kept from the last run.
+    await direct.start();
+  } on CanopyException {
+    // The restore could not finish. Nothing is settled; the next call that
+    // needs a token tries again.
+  }
+}
+
+class SignInScreen extends StatelessWidget {
+  const SignInScreen({
+    super.key,
+    required this.client,
+    required this.showHome,
+    required this.close,
+  });
+
+  final CanopyDirectClient client;
+  final VoidCallback showHome;
+  final VoidCallback close;
+
+  @override
+  Widget build(BuildContext context) {
+    return CanopySignIn(
+      client: client,
+      restorationId: 'sign-in',
+      options: const CanopySignInOptions(
+        returnUrl: 'com.example.app:/sso',
+        showsCancel: true,
+      ),
+      onOutcome: (outcome) {
+        switch (outcome) {
+          case CanopySignInOutcomeSignedIn():
+            // The session is the client's: nothing to store.
+            showHome();
+          case CanopySignInOutcomeCancelled():
+            close();
+          case CanopySignInOutcomeFailed():
+            // The form could not load, and shows a way to try again.
+            break;
+        }
+      },
+    );
+  }
+}
+```
+
+- `CanopyDirectClient(publishableKey:, baseUrl:, onSessionEnd:)`: `baseUrl` is `https://auth.canopy-io.com` or the Environment's custom auth domain. `start()` answers a `CanopyDirectSignInStep` (signed in) or `CanopyDirectSignedOut`; given the address a single sign-on or social sign-in returned to, `start(url:)` finishes it. Two clients with the same configuration share one native client.
+- `CanopySignIn(client:, start:, options:, appearance:, onOutcome:, layout:, avoidsInsets:, restorationId:)`. `start` is `CanopySignInStart.signIn` (the default), `CanopySignInStart.signUp`, or `CanopySignInStart.link(url)` for an emailed link ("Emailed links" below); a new `start` opens the form there anew.
+- `CanopySignInOptions` sets `language` (else the device's first language the Environment offers, else its default), `organization` (an organization's id to sign straight into), `returnUrl`, `showsCancel` (a **Cancel** for a form the app presents over itself) and `onScreenChange` (each `CanopySignInScreen`).
+- `onOutcome` is called with `CanopySignInOutcomeSignedIn` (its `identity` and `mfaEnrollmentPending`) once a session is open, `CanopySignInOutcomeCancelled` after **Cancel**, or `CanopySignInOutcomeFailed` (its `error`) when the form could not load the Environment's configuration, wording or look. Every other refusal is shown inside the form: show none of your own.
+- The form fills the space it is given, draws its own background, scrolls, keeps clear of the system's bars and above the keyboard, and never closes itself: the app moves on from `onOutcome`. `layout` is `CanopyFormLayout.automatic` (the default: a card, edge to edge below the Environment's breakpoint), `card` or `bare` (no card, inside a frame of your own); `avoidsInsets: false` where the screen already keeps the form clear. With a `restorationId`, under an app that restores its state (`restorationScopeId` on its app widget), the form reopens on its screen after the system ends the process; it never keeps a password or a code. On Android, on a screen with its own back link, the system back does what that link does; elsewhere back is the app's.
+- The branding's support, terms and privacy links and the attribution mark are drawn under the form; its notice and footer content are not. Put what they say on your own screen around the form.
+
+### The session
+
+The form's session is the client's, kept by the native SDK on the same session layer as `CanopyClient`'s. `getAccessToken()`, `refresh()`, `getSnapshot()`, `getAccessTokenClaims()`, the permission checks (`checkPermission`, `checkPermissions`, `getPermissionState`, `listPermissions`) and `listOrganizations()` answer as they do on `CanopyClient` (the sections above). The differences:
+
+- `snapshot` and the `changes` stream carry a `CanopyDirectSessionSnapshot` (`status`, `identity`, `error`, and `isSignedIn`); `getIdentity()` reads the person.
+- `CanopyScope`, `CanopySignedIn`, `CanopySignedOut` and `CanopyCan` read a `CanopyClient` only. In an app that signs in through the form, build from `client.changes` (with `client.snapshot` as the initial data) and ask `checkPermission` directly.
+- `switchOrganization(organizationId)` moves the session into another organization, with no browser.
+- `signOut()` forgets the session, then asks Canopy to end it, with no browser page.
+- A `CanopyClient` does not read this session, nor this client the Hosted Login one: each keeps its own. Read the session from the client that signed the person in.
+
+### Emailed links
+
+Verification, password-reset and invitation emails open Canopy's hosted pages unless the Environment's **Auth email links land on** (**Tenant → Authentication**, the **Allowed URLs** tab; `authLinksBaseUrl` in `getConfig()`) is your own domain. Then they link to `/verify-email`, `/reset-password` and `/accept-invite` there with `?token=`. Claim those paths as a universal link on iOS and an App Link on Android, and pass the address the app was opened with as `CanopySignInStart.link(url)`. Handle all three before changing the setting. A forgotten password started in the form is reset with an emailed code, with no link.
+
+### Appearance
+
+The form wears the Environment's branding, read as values (`getTheme()`: colors for both looks, fonts by family, corner radius, card, logo). The hosted pages' **Custom CSS**, **Page Template**, header, notice and footer content and background images never reach it. The form never reads the app's `ThemeData` or Cupertino theme: it takes a `CanopyFormAppearance`, a plain value with no Material type in it, as a form's `appearance` or for every form below a `CanopyFormAppearanceScope`. Each value comes from the form's own `appearance`, then the nearest scope's, then the Environment's look.
+
+```dart
+import 'package:canopy_flutter/canopy_flutter.dart';
+import 'package:flutter/widgets.dart';
+
+/// Every Canopy form below wears these values. Put it in the app widget's
+/// `builder`, so both forms on every route share it. An app on a Material or
+/// Cupertino theme fills the values from that theme: the form never reads it.
+class CanopyLook extends StatelessWidget {
+  const CanopyLook({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return CanopyFormAppearanceScope(
+      appearance: const CanopyFormAppearance(
+        accent: CanopyColorPair(
+          light: Color(0xFF00796B),
+          dark: Color(0xFF80CBC4),
+        ),
+        controlRadius: 8,
+      ),
+      child: child,
+    );
+  }
+}
+```
+
+`CanopyFormAppearance` takes `colorScheme` (`CanopyColorScheme.light`, `dark` or `system`), `accent`, `buttonText`, `background`, `surface` and `text` (each a `CanopyColorPair` with `light` and `dark`, or `CanopyColorPair.both`), `controlRadius` and `cardRadius`, `headingFontFamily` and `bodyFontFamily` (families the app bundles; Canopy sends no font files), and a `logo` (`ImageProvider`). A value left `null` keeps the Environment's. Light or dark follows the appearance's `colorScheme`, else the Environment's fixed scheme, else the device.
+
+### Passkeys in the form
+
+With a native key, every passkey call runs under the domain the phone trusts the app with, and Canopy accepts an answer only from the Environment's own apps:
+
+1. A relying party a phone can use: the Environment's **Relying-party id**, once its domain serves the files that name the apps (`/.well-known/apple-app-site-association` under `webcredentials`, `/.well-known/assetlinks.json`) and **Use this domain for passkeys in phone apps** is turned on beside it (**Phone app files** under **Passkey relying party** shows what to serve); otherwise the Environment's active custom auth domain, which serves both files itself. With neither, the app has no passkeys.
+2. Both apps named on an active public OAuth client: **Phone app**, with **iOS team ID** and **iOS bundle ID**, **Android package name** and **Android certificate fingerprints** (`ios_app`, `android_app` over the API).
+3. On iOS, `webcredentials:<that domain>` in the Runner target's **Associated Domains**.
+
+The form shows a passkey sign-in, a passkey or security key for a second factor, and adding a sign-in passkey only while `nativePasskeysAvailable` (from `getConfig()`) is `true` and `deviceSupportsPasskeys()` is `true` (iOS 16 or later, Android 9 or later); otherwise those controls are absent. A form of your own asks both:
+
+```dart
+import 'package:canopy_flutter/canopy_flutter.dart';
+
+/// Whether to show a passkey control at all. While nativePasskeysAvailable is
+/// false, every passkey call is refused with 403
+/// auth.native_passkeys_unavailable.
+Future<bool> offerPasskeys(CanopyDirectClient client) async {
+  final config = await client.getConfig();
+
+  return config.nativePasskeysAvailable && await client.deviceSupportsPasskeys();
+}
+```
+
+A passkey made for another domain, such as one made on the hosted pages on Canopy's own address, is not offered in the app.
+
+### The account form
+
+`CanopyAccount` is the person's own security settings and profile for someone signed in on a `CanopyDirectClient`: the address (changed with a code sent to the new one), the password, sign-in passkeys, linked social accounts, second factors and recovery codes, sessions and trusted devices, and **Profile** with the sign-up fields they may see. It asks for fresh proof before each change that needs it, and saves the profile with its version. A person signed in through Hosted Login is sent to Canopy's hosted security page instead.
+
+```dart
+import 'package:canopy_flutter/canopy_flutter.dart';
+import 'package:flutter/widgets.dart';
+
+class AccountScreen extends StatelessWidget {
+  const AccountScreen({
+    super.key,
+    required this.client,
+    required this.showSignIn,
+  });
+
+  final CanopyDirectClient client;
+  final VoidCallback showSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    return CanopyAccount(
+      client: client,
+      restorationId: 'account',
+      options: const CanopyAccountOptions(returnUrl: 'com.example.app:/sso'),
+      // sessionEnded or signedOutEverywhere: the form says so and goes
+      // nowhere, so the app moves on.
+      onOutcome: (outcome) => showSignIn(),
+    );
+  }
+}
+```
+
+- `CanopyAccountOptions` sets `language`, `initialScreen` (`CanopyAccountStart.security`, the default, or `profile`), `returnUrl` (without it no provider is offered to link) and `onScreenChange`. `appearance`, the scope, `layout` and `avoidsInsets` work as for the sign-in form.
+- `onOutcome` is called once: `CanopyAccountOutcome.sessionEnded` when there is no session or it ends while the form is open, `signedOutEverywhere` when the person signs out everywhere with this device included. Every other refusal stays inside the form. There is no **Cancel**: the app's own navigation leaves it.
+
+### A form of your own
+
+An app that must draw its own screens calls `CanopyDirectClient` and never the routes: `signInWithPassword`, `signInWithEmailCode` (after `requestEmailCode`), `signInWithPasskey` and `signUp` each answer a `CanopySignInStep`, and a `switch` over it needs every case, `completeProfile` included for a sign-in held for a required sign-up field (no session until it answers). `getConfig()` says which ways in to offer, `solveCaptcha()` answers a required CAPTCHA, and a refusal's `signupFieldProblems` names each refused field. The account screens use `getProfile`, `updateProfile` (a save over a changed profile throws `CanopyVersionMismatchException`), `getSecurity`, the `stepUpWith…` calls and the rest; the native client holds a step-up proof until it expires.

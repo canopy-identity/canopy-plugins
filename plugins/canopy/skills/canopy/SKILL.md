@@ -1,6 +1,6 @@
 ---
 name: canopy
-description: Integrate Canopy authentication and hierarchical authorization into an app: a JavaScript or TypeScript backend with @canopy-io/node or @canopy-io/nestjs, a single-page app with no backend with @canopy-io/browser, or @canopy-io/react in React and @canopy-io/angular in Angular, a Next.js app signed in on its server with @canopy-io/nextjs, or a phone app with Canopy's iOS SDK (the Swift package Canopy), Android SDK (com.canopy-io:canopy-android) or Flutter plugin (canopy_flutter). Use when a project imports @canopy-io/*, imports Canopy in Swift, com.canopyio in Kotlin or package:canopy_flutter in Dart, calls the Canopy API, verifies Canopy access tokens, checks Canopy roles or permissions, handles Canopy webhooks, or the user mentions Canopy, including for an iOS, Android or Flutter app.
+description: Integrate Canopy authentication and hierarchical authorization into an app: a JavaScript or TypeScript backend with @canopy-io/node or @canopy-io/nestjs, a single-page app with no backend with @canopy-io/browser, or @canopy-io/react in React and @canopy-io/angular in Angular, a Next.js app signed in on its server with @canopy-io/nextjs, or a phone app with Canopy's iOS SDK (the Swift package Canopy, and CanopyUI for the embedded sign-in and account forms), Android SDK (com.canopy-io:canopy-android, and com.canopy-io:canopy-android-ui for the forms) or Flutter plugin (canopy_flutter), through Hosted Login or sign-in inside the app. Use when a project imports @canopy-io/*, imports Canopy or CanopyUI in Swift, com.canopyio in Kotlin or package:canopy_flutter in Dart, calls the Canopy API, verifies Canopy access tokens, checks Canopy roles or permissions, handles Canopy webhooks, or the user mentions Canopy, including for an iOS, Android or Flutter app or a sign-in screen inside one.
 license: MIT
 ---
 
@@ -19,11 +19,11 @@ Six official packages, all TypeScript:
 
 `@canopy-io/node` and `@canopy-io/nestjs` need Node 18 or later.
 
-Three SDKs for phone apps, each signing in through Hosted Login in the system browser as a public client, keeping the session in the platform's secure storage, and checking permissions to decide what a screen shows:
+Three SDKs for phone apps, each signing in through Hosted Login in the system browser as a public client (`CanopyClient`), or inside the app through the Direct API with a native publishable key (`CanopyDirectClient`) and the embedded sign-in and account forms drawn with the platform's own views, keeping the session in the platform's secure storage, and checking permissions to decide what a screen shows:
 
-- `Canopy`, the Swift package from `canopy-ios`, for iOS 15 or later: `CanopyClient`. [references/ios.md](references/ios.md)
-- `com.canopy-io:canopy-android`, from Maven Central, for Android 7.0 or later: `com.canopyio.CanopyClient`, suspend functions. [references/android.md](references/android.md)
-- `canopy_flutter`, from pub.dev, for Flutter on iOS and Android, over the two native SDKs: `CanopyClient`, `CanopyScope`, `CanopySignedIn`, `CanopySignedOut`, `CanopyCan`. [references/flutter.md](references/flutter.md)
+- `Canopy`, the Swift package from `canopy-ios`, for iOS 15 or later: `CanopyClient`, `CanopyDirectClient`; its second product `CanopyUI` has `CanopySignInView` and `CanopyAccountView`. [references/ios.md](references/ios.md)
+- `com.canopy-io:canopy-android`, from Maven Central, for Android 7.0 or later: `com.canopyio.CanopyClient`, `CanopyDirectClient`, suspend functions; `com.canopy-io:canopy-android-ui`, beside it, has the Compose forms `CanopySignIn` and `CanopyAccount`. [references/android.md](references/android.md)
+- `canopy_flutter`, from pub.dev, for Flutter on iOS and Android, over the two native SDKs: `CanopyClient`, `CanopyScope`, `CanopySignedIn`, `CanopySignedOut`, `CanopyCan`, and `CanopyDirectClient` with the forms `CanopySignIn` and `CanopyAccount`. [references/flutter.md](references/flutter.md)
 
 Other languages have no SDK: generate a client from `https://canopy-io.com/openapi/api.json`.
 
@@ -34,12 +34,13 @@ Before writing any sign-in code, settle two questions with the user. Getting the
 1. **Who renders the sign-in screen?**
    - **Direct API:** the sign-in form is on the application's own page and calls `/v1/identity/auth/*` with a publishable key (`pk_…`). Use the embedded form the SDK draws (`mountSignIn`, `<SignInForm>`, `<canopy-sign-in-form>`) rather than building the screens: it already has MFA, passkeys, social and SSO sign-in, and the Environment's branding and languages ([references/choosing.md](references/choosing.md), "The embedded sign-in form"). For the person's own security settings, use the embedded account form (`mountAccount`, `<AccountForm>`, `<canopy-account-form>`) rather than building account screens ("The embedded account form"); a Hosted Login app links to Canopy's hosted security page instead. A sign-in can be held until the person answers a required sign-up field (`requires_profile_completion`, the step `profile-completion-required`): the embedded form asks it, and a form of your own must finish it with `completeProfile` ([references/choosing.md](references/choosing.md), "A form of your own").
    - **Hosted Login:** Canopy renders it; the application is an OAuth 2.0 / OIDC client (authorization code with PKCE). A **confidential** client when a backend exchanges the code (a Next.js app: `@canopy-io/nextjs`, [references/nextjs-app.md](references/nextjs-app.md)); a **public** client, with no secret, for a single-page app with no backend (`@canopy-io/browser`, [references/spa.md](references/spa.md); in React, `@canopy-io/react`, [references/react.md](references/react.md); in Angular, `@canopy-io/angular`, [references/angular.md](references/angular.md)) or a phone app, in the system browser, never a web view (the mobile SDKs above).
+   - **A phone app's sign-in inside the app:** the mobile SDK's embedded form (`CanopySignInView`, `CanopySignIn`) over its `CanopyDirectClient` with a **Native** publishable key, and its embedded account form for the person's security settings; never hand-built screens or hand-written Direct API calls. Hosted Login stays the recommended way ([references/choosing.md](references/choosing.md), "Phone apps").
    - Social sign-in (Google, GitHub, Microsoft, Apple, or an OpenID Connect provider) works on both: the Environment enables each provider in the Console, Hosted Login shows it as a button, and a Direct API app sends the browser to Canopy's start URL. Never build a provider's OAuth flow beside Canopy.
    - Passkey sign-in works on both too, where the Environment turns it on: Hosted Login shows **Sign in with a passkey**, and a Direct API app runs the browser ceremony against Canopy's `login/passkey/options` and `/verify`. The passkey is both factors. Never register or verify passkeys in the application beside Canopy.
 2. **Where does the refresh token live?** Decided by the publishable key's type and by the domains involved:
    - browser app on the same site as Canopy: nothing to do;
    - browser app on its own domain: a **custom auth domain** (recommended), or a **backend proxy** (BFF) when DNS is out of reach;
-   - native or mobile app on the Direct API: a **native** publishable key, which returns the refresh token in the response body. Through Hosted Login, the mobile SDK keeps the session itself.
+   - native or mobile app on the Direct API: a **native** publishable key, which returns the refresh token in the response body. The mobile SDK keeps the session itself, through Hosted Login or `CanopyDirectClient`.
 
 Then the authorization model: is the Environment **flat**, a **hierarchy**, or does it use **organizations**? That decides what node each check names. See [references/access-models.md](references/access-models.md).
 
@@ -71,7 +72,8 @@ Then the authorization model: is the Environment **flat**, a **hierarchy**, or d
 - iOS app: [references/ios.md](references/ios.md)
 - Android app: [references/android.md](references/android.md)
 - Flutter app: [references/flutter.md](references/flutter.md)
-- Which SDK for a phone app, or one none of them covers: [references/choosing.md](references/choosing.md), "Phone apps"
+- Which SDK for a phone app, Hosted Login or the embedded form, or one none of them covers: [references/choosing.md](references/choosing.md), "Phone apps"
+- Sign-in inside an iOS, Android or Flutter app (the embedded sign-in and account forms): the platform's reference above, "Sign-in inside the app: the embedded forms"
 - The embedded sign-in or account form: [references/choosing.md](references/choosing.md), then the framework's reference above
 - Flat, hierarchy or organizations: [references/access-models.md](references/access-models.md)
 - Asking people your own questions at sign-up, or deciding between a sign-up field and `metadata`: [references/choosing.md](references/choosing.md), "A sign-up field or `metadata`"

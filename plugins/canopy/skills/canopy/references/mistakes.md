@@ -210,7 +210,7 @@ Using `@canopy-io/react` or `@canopy-io/browser` in a Next.js app that has a ser
 
 ## Signing in inside an embedded web view
 
-A phone app that loads Canopy's hosted sign-in in a `WKWebView`, an Android `WebView` or a Flutter web view widget can read everything typed into it, which is why the OAuth guidance for native apps (RFC 8252) rules one out, and the person's Canopy session in the system browser does not carry over to it. Open the system browser instead (a browser sheet on iOS, a Custom Tab on Android): Canopy's mobile SDKs do ([ios.md](ios.md), [android.md](android.md), [flutter.md](flutter.md)). The same goes for a sign-in form the app draws and posts to Canopy itself: that is the Direct API with a **Native** publishable key ([choosing.md](choosing.md), "Phone apps"), never a scraped hosted page.
+A phone app that loads Canopy's hosted sign-in in a `WKWebView`, an Android `WebView` or a Flutter web view widget can read everything typed into it, which is why the OAuth guidance for native apps (RFC 8252) rules one out, and the person's Canopy session in the system browser does not carry over to it. Open the system browser instead (a browser sheet on iOS, a Custom Tab on Android): Canopy's mobile SDKs do ([ios.md](ios.md), [android.md](android.md), [flutter.md](flutter.md)). A sign-in that must stay inside the app is the SDK's embedded form over `CanopyDirectClient` with a **Native** publishable key ([choosing.md](choosing.md), "Phone apps"), never a scraped hosted page.
 
 ## A phone app's `https` return address the phone cannot verify
 
@@ -235,7 +235,7 @@ Clearing the app's own state instead of signing out through the SDK leaves the p
 
 ## Tokens copied out of the mobile SDK
 
-Copying the access or refresh token into `UserDefaults`, `SharedPreferences`, DataStore, `shared_preferences`, a database or a plain file puts it where a backup, a rooted device or another library can read it. The SDKs already keep the session in the Keychain on iOS and encrypted under an Android Keystore key on Android, never moved to another device, and refresh it. Ask `getAccessToken()` for every call to your API, and keep nothing. An app on the Direct API with a native key, which holds its refresh token itself, stores it in the Keychain or the Android Keystore for the same reason.
+Copying the access or refresh token into `UserDefaults`, `SharedPreferences`, DataStore, `shared_preferences`, a database or a plain file puts it where a backup, a rooted device or another library can read it. The SDKs already keep the session in the Keychain on iOS and encrypted under an Android Keystore key on Android, never moved to another device, and refresh it. Ask `getAccessToken()` for every call to your API, and keep nothing. `CanopyDirectClient` keeps a native key's refresh token the same way; an app calling the Direct API without an SDK stores it in the Keychain or the Android Keystore for the same reason.
 
 ## A closed sign-in shown as an error
 
@@ -248,3 +248,35 @@ Showing or hiding a control with the mobile SDKs' `checkPermission` or Flutter's
 ## A lazy list that checks each row on its own
 
 A SwiftUI `List` or `LazyVStack`, a Compose `LazyColumn` or a Flutter `ListView.builder` builds rows as they scroll into view, on different frames, so rows that each ask for their own permission fall outside the SDK's 8 millisecond window and send a request each. Ask for every row with one `checkPermissions` call when the list's data arrives, and let each row read its answer with `getPermissionState` (or, in Flutter, its `CanopyCan`), which finds it held.
+
+## Sign-in screens or Direct API calls written by hand in a phone app
+
+A SwiftUI, Compose or Flutter sign-in screen that posts to `/v1/identity/auth/login` with `URLSession`, OkHttp or `package:http`, then a second-factor screen, a sign-up screen and a reset screen beside it, re-does what the SDK's embedded form draws: every sign-in method the Environment turns on, its sign-up fields and **Finish your profile**, second factors and their setup, recovery codes, CAPTCHA, invitations, the Environment's words and languages, and keeping the refresh token in secure storage. Show `CanopySignInView` (`CanopyUI`), `CanopySignIn` (`com.canopy-io:canopy-android-ui`, or `canopy_flutter`), and `CanopyAccountView` or `CanopyAccount` for the person's security settings ([ios.md](ios.md), [android.md](android.md), [flutter.md](flutter.md), "Sign-in inside the app: the embedded forms"). When the screens must be the app's own, call `CanopyDirectClient`, never the routes, and handle every `SignInStep`.
+
+## A web publishable key in a phone app
+
+The Direct API client and the phone forms sign in with a key whose **Used by** is **Native**: its session returns the refresh token in the response body for the SDK to keep. A web key's session delivers it as a cookie, which the session keeps for its whole life, and its `nativePasskeysAvailable` is always `false`. Create a native key for each app; a released app carries it in its binary, so ship a replacement before revoking one.
+
+## Custom CSS expected to style a phone form
+
+The phone forms are drawn with the platform's own views, not a web page. They read the Environment's look as values (colors, fonts by family, radius, card, logo) and lay the app's `CanopyFormAppearance` over it. The hosted pages' **Custom CSS**, **Page Template**, header, notice and footer content and background images never reach them, and neither do `--hp-*` tokens. Set the app's colors, radii, fonts and logo through `CanopyFormAppearance` (in Flutter, as `appearance` or a `CanopyFormAppearanceScope`; the Flutter form never reads the app's `ThemeData`, and the Android library uses no Material, so pass the theme's colors in). A heading or body font must be a family the app bundles: Canopy sends no font files, and a font the device lacks is drawn in the system font.
+
+## A passkey control shown without checking
+
+A **Sign in with a passkey** button, or an add-a-passkey action, on a form of the app's own that never reads `getConfig().nativePasskeysAvailable` (and in Flutter `deviceSupportsPasskeys()`; iOS 16, Android 9) fails for every person when it is `false`: each passkey call is refused with `403 auth.native_passkeys_unavailable`. Show the control only while both hold, as the embedded forms do; they leave it out otherwise. It turns `true` once the Environment has a relying party a phone can use (its **Relying-party id** with **Use this domain for passkeys in phone apps** on, or an active custom auth domain) and an active public OAuth client names the app under **Phone app**. On iOS the app also declares `webcredentials:<that domain>`, or every prompt fails with `passkey_failed`. `passkey_cancelled` is the person closing the prompt: show nothing.
+
+## A phone form's session read from the Hosted Login client
+
+`CanopyClient` and `CanopyDirectClient` keep separate sessions. After the embedded form signs someone in, `CanopyClient.getSnapshot()` still reads signed out, and in Flutter `CanopyScope`, `CanopySignedIn`, `CanopySignedOut` and `CanopyCan` read only a `CanopyClient`. Read the session, the access token and the permission checks from the `CanopyDirectClient` the form was given, and verify its tokens with the Environment's id as `audience`, not the OAuth `client_id`.
+
+## The person read from `claims` on a Direct API session
+
+On iOS and Android, a `CanopyDirectClient` snapshot's `claims` is always empty (`nil`, `null`): a Direct API session has no ID token. An app moved from `CanopyClient` that keeps `snapshot.claims?.email` shows no one. Read the person from `snapshot.identity` (`email`, `firstName`, `lastName`) or `getIdentity()`, and replace every `claims` read the same way. In Flutter the Direct API snapshot has no `claims` at all.
+
+## A phone form with no return address
+
+Without `returnURL` (`returnUrl` on Android and Flutter), the sign-in form leaves the single sign-on and social buttons out and the account form offers no provider to link; on iOS a debug build stops on an assertion. Register a return address on the app's scheme (`com.example.app:/sso`) under **Redirect URLs** and pass it. On Android its scheme is the `canopyRedirectScheme` placeholder, so `CanopyRedirectActivity` receives it.
+
+## The Android form padded for the system bars twice
+
+`CanopySignIn` and `CanopyAccount` keep clear of the system bars and the keyboard through the window insets no ancestor has consumed. Inside a `Scaffold` that pads its content with the inner `PaddingValues`, call `consumeWindowInsets` with them too, or the form keeps clear of the same bars twice. Draw the form inside an activity or fragment, whose view model store holds it.

@@ -8,6 +8,10 @@
 // Usage:
 //   node scripts/check-account-tools.mjs
 //   node scripts/check-account-tools.mjs --spec <file or URL>
+//
+// Without --spec it reads CANOPY_SPEC_URL, then the published spec. CI sets
+// CANOPY_SPEC_URL to https://staging.canopy-io.com on a pull request into
+// development, which Canopy publishes from its own development branch.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,7 +24,7 @@ const specIndex = args.indexOf("--spec");
 const source =
   specIndex >= 0
     ? args[specIndex + 1]
-    : "https://canopy-io.com/openapi/api.json";
+    : (process.env.CANOPY_SPEC_URL ?? "https://canopy-io.com/openapi/api.json");
 
 const spec = source.startsWith("https://")
   ? await (await fetch(source)).json()

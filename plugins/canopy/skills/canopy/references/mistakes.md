@@ -80,7 +80,7 @@ A key with `admin_governance.manage` composes and grants administrator roles. Ca
 
 ## Giving an agent a full-access key
 
-A full-access key holds every permission in its Environment, and an agent acts as whatever it holds: one misread instruction can change roles, identities or settings nobody meant it to touch. Give an agent that works in Canopy a key of its own with only the scopes it calls and an expiry, so the audit log tells it apart from every other caller; an agent calling the app's own API holds a machine client, never a key ([choosing.md](choosing.md)).
+A full-access key holds every permission in its Environment, and an agent acts as whatever it holds: one misread instruction can change roles, identities or settings nobody meant it to touch. Give an agent that works in Canopy a key of its own with only the scopes it calls and an expiry, so the audit log tells it apart from every other caller; an agent calling the app's own API is an agent of its own with its own credential, never a key ([choosing.md](choosing.md)).
 
 ## Giving an agent an account key it does not need
 
@@ -88,7 +88,7 @@ An account key reaches the whole Account and every Environment in it. An agent w
 
 ## An agent holding the person's own token
 
-An agent that acts for a signed-in person with that person's access token holds everything the person holds, and the API cannot tell the agent from the person. Register the agent as a machine client, turn on token exchange for it, and exchange the person's token for a `delegated` one (`exchangeToken`): it reaches only what both hold, names both, and is audited. The API admits it only on routes that allow `delegated` and authorizes it with `acting_client_id` ([node.md](node.md), [nestjs.md](nestjs.md)).
+An agent that acts for a signed-in person with that person's access token holds everything the person holds, and the API cannot tell the agent from the person. Create the agent under **Tenant → Agents** and exchange the person's token for a `delegated` one with `CanopyAgent`'s `actFor`: it reaches only what both hold, names both, and is audited. The API admits it only on routes that allow `delegated` and authorizes it with `principalOf(claims)` ([node.md](node.md), [nestjs.md](nestjs.md)).
 
 ## Calling `evaluate` on every request
 

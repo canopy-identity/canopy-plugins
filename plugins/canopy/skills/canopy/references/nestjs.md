@@ -150,33 +150,46 @@ export class ImportsController {
 
 - Put `@AllowServiceTokens()` only on routes built for machines. Read `request.canopyToken.type` in the handler when people and machines should be treated differently.
 
-### Routes an agent calls for a person
+### Routes an AI agent calls
 
-A machine client acting for a person presents a `delegated` token (see [node.md](node.md), "Acting for a person"). `CanopyTokenGuard` refuses it unless the route or controller carries `@AllowDelegatedTokens()`, held to `verify.serviceAudience` like a service token. There `CanopyGuard` evaluates the person (`resolveIdentity` still reads `sub`) and the client in `act.sub` at the same node, and allows only when both hold the permission.
+An AI agent presents its own token (`type: "agent"`) or one it obtained to act for a person (`type: "delegated"`; see [node.md](node.md), "AI agents"). `CanopyTokenGuard` refuses each unless the route or controller carries `@AllowAgentTokens()` or `@AllowDelegatedTokens()`, and accepts it only for the Environment `verify.environmentId` names, which its `aud` states. On an agent's own token `CanopyGuard` evaluates the agent's own grants; on a delegated one it evaluates the person (`resolveIdentity` still reads `sub`) and the agent in `act.sub` at the same node, and allows only when both hold the permission.
 
 ```ts
-import { Controller, Get, UseGuards } from "@nestjs/common";
+import { Controller, Get, Post, UseGuards } from "@nestjs/common";
 import {
+  AllowAgentTokens,
   AllowDelegatedTokens,
   CanopyGuard,
   CanopyTokenGuard,
   RequirePermission,
 } from "@canopy-io/nestjs";
 
-@Controller("deals")
+@Controller("tickets")
 @UseGuards(CanopyTokenGuard, CanopyGuard)
-export class DealsController {
-  // A person, or an agent acting for one: both must hold deals.read here.
+export class TicketsController {
+  // A person, or an agent acting for one: both must hold tickets.read here.
   @Get()
   @AllowDelegatedTokens()
-  @RequirePermission("deals.read", { scope: "org" })
+  @RequirePermission("tickets.read", { scope: "org" })
   list() {
     return [];
+  }
+
+  // The agent on its own answers from its own roles; acting for a person,
+  // from both. The node comes from resolveNode, here the :nodeId parameter.
+  @Post(":nodeId/triage")
+  @AllowAgentTokens()
+  @AllowDelegatedTokens()
+  @RequirePermission("tickets.triage")
+  triage() {
+    return { triaged: true };
   }
 }
 ```
 
-- Put `@AllowDelegatedTokens()` only where an agent may act for someone. Read `request.canopyToken.act?.sub` to record which client acted.
+- Put `@AllowAgentTokens()` and `@AllowDelegatedTokens()` only where an agent may act. Read `delegation(request.canopyToken)` from `@canopy-io/node` to record which agent acted.
+- The guard reads the agent's grants from `GET /api/v1/agents/:id/grants`: the module's API key needs `rbac.view_assignments`.
+- A suspend revokes no token already issued: it stays valid until it expires. The agent's grants come back empty, held for at most a minute, or dropped at once when the `agent.suspended` webhook reaches `applyEvent`, so the guard answers `403` from then on.
 
 ### Reading a custom claim
 
@@ -286,7 +299,7 @@ export class DocumentsService {
 - `403`: no identity, no node for a `node` check, no organization for an `org` check, the permission is not held on the node's lineage or a deny refuses it, the node is inside an organization that refuses staff and only a role at the Environment root would allow it, or the identity is unknown to Canopy.
 - `503`: Canopy could not be reached, rate-limited the read, or answered `5xx`. Nothing was decided. Do not map it to `403`.
 - `500`: the API key was rejected, a scoped key lacks `identity.view` or `hierarchy.view`, the node is not in the hierarchy the key can read, or Canopy describes the grants with an authorization model this version does not know (`authorizer.model_version_unknown`). The integration is broken; alert on it. Canopy answers model 3 for a person holding a role at the Environment root while an organization of the Environment refuses staff, so use `@canopy-io/nestjs` 0.10.0 or later (`@canopy-io/node` 0.29.0).
-- Every `403` reaches the module's `onDecision` / `onDenied` hooks once, with `decision.reason`: `identity_missing` (with an empty `identity_id`), `node_missing`, `org_missing`, `identity_unknown`, or a refusal on the grants (`permission_not_held`, `outside_grants`, `expired`, `not_yet_effective`, `acting_client_not_granted`, `denied` with the deny in `decision.deny_id`, `staff_entry_refused` with the refusing organization in `decision.organization_id`). The `503` and `500` cases reach neither hook: nothing was decided.
+- Every `403` reaches the module's `onDecision` / `onDenied` hooks once, with `decision.reason`: `identity_missing` (with an empty `identity_id`), `node_missing`, `org_missing`, `identity_unknown`, or a refusal on the grants (`permission_not_held`, `outside_grants`, `expired`, `not_yet_effective`, `acting_agent_not_granted`, `denied` with the deny in `decision.deny_id`, `staff_entry_refused` with the refusing organization in `decision.organization_id`). The `503` and `500` cases reach neither hook: nothing was decided.
 - `CanopyTokenGuard`: `401` for any rejected token (the reason is on `error.cause`, for logs), `503` when the signing keys cannot be fetched.
 
 Answers are cached for at most 60 seconds (`authorizationTtlMs`, up to 300 000). That is how long a revoked permission can keep working. A refresh revalidates the held grants and hierarchy, and Canopy answers `304` when nothing changed, so never raise `authorizationTtlMs` to save calls. For one high-value operation, ask the API directly:

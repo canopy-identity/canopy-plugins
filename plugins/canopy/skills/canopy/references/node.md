@@ -336,68 +336,89 @@ export async function mayImportOrders(
 - Never take the principal type from the request: read it off the verified claims.
 - Without `serviceAudience` a service token is refused (`token.audience_unverified`); one minted for another API answers `token.audience_mismatch`.
 
-### Acting for a person
+## AI agents
 
-A machine client with **Allow token exchange** on can act for a signed-in person: it exchanges the person's access token for a `delegated` one, which names the person (`sub`) and the client (`act.sub`) and reaches only what both hold. The agent's side:
+An AI agent is a principal of its own on the Account, created under **Tenant → Agents** or with `canopy.agents.create`: owners who answer for it, the Environments it works in, roles in each like anyone, a credential of its own per Environment, and a suspend across the Account, in one Environment, or in one organization. It signs in as itself (`type: "agent"`, `sub` the agent's id, `sub_profile: "ai_agent"`), and acts for a signed-in person by exchanging that person's access token for a `delegated` one, which names the person (`sub`) and the agent (`act.sub`) and reaches only what both hold. The agent's side, with `CanopyAgent`:
 
 ```ts
-import { exchangeToken } from "@canopy-io/node";
+import { CanopyAgent } from "@canopy-io/node";
 
+const agent = new CanopyAgent({
+  agentId: process.env.CANOPY_AGENT_ID ?? "",
+  environmentId: process.env.CANOPY_ENVIRONMENT_ID ?? "",
+  // A key pair is recommended: Canopy holds only the public half.
+  credential: {
+    kind: "key",
+    credentialId: process.env.CANOPY_AGENT_CREDENTIAL_ID ?? "",
+    algorithm: "ES256",
+    privateKey: process.env.CANOPY_AGENT_PRIVATE_KEY ?? "", // PKCS #8 PEM
+  },
+});
+
+// The agent's own work: its own roles answer.
+export async function ownToken(): Promise<string> {
+  const { accessToken } = await agent.token();
+
+  return accessToken;
+}
+
+// Work for a signed-in person: only what the person and the agent both hold.
 export async function tokenForPerson(
   personAccessToken: string,
 ): Promise<string> {
-  const { accessToken } = await exchangeToken({
-    clientId: process.env.AGENT_CLIENT_ID ?? "",
-    clientSecret: process.env.AGENT_CLIENT_SECRET ?? "",
-    subjectToken: personAccessToken,
-    audience: "https://api.example.com",
-  });
+  const { accessToken } = await agent.actFor(personAccessToken);
 
   return accessToken;
 }
 ```
 
-The API's side: admit `delegated` only on the routes an agent may call for someone, and ask for both with `acting_client_id`:
+- `token()` holds the agent's token until a minute before it expires; `actFor()` holds one per person, never past the person's own token. Neither has a refresh token: call again and the SDK asks Canopy only when it must. A secret credential is `{ kind: "secret", secret }`; on a custom auth domain pass `issuer` instead of `environmentId`.
+- A refusal throws `CanopyError` with the OAuth error as its code: `oauth.invalid_client` for a credential that does not prove the agent or a suspended agent, `oauth.invalid_grant` once the person has signed out or for a person in an organization the agent is suspended in.
+
+The API's side: admit `agent` and `delegated` only on the routes an agent may call, and let `principalOf` name the subject of the check:
 
 ```ts
 import {
   Canopy,
-  delegation,
   LocalAuthorizer,
+  principalOf,
   TokenVerifier,
 } from "@canopy-io/node";
 
 const verifier = new TokenVerifier({
   environmentId: process.env.CANOPY_ENVIRONMENT_ID,
-  // A person's Direct API token names the Environment.
+  // A person's Direct API token names the Environment, and so do an agent's.
   audience: process.env.CANOPY_ENVIRONMENT_ID,
-  // A delegated token names the API, as a service token does.
-  serviceAudience: "https://api.example.com",
 });
 const canopy = new Canopy({ apiKey: process.env.CANOPY_API_KEY });
 const authorizer = new LocalAuthorizer(canopy.client);
 
-export async function mayReadDeal(
+export async function mayTriageTicket(
   token: string,
-  dealNodeId: string,
+  ticketNodeId: string,
 ): Promise<boolean> {
-  const claims = await verifier.verify(token, { alsoAllow: ["delegated"] });
-  const acting = delegation(claims);
+  // Only this route widens the verifier; everywhere else both are refused.
+  const claims = await verifier.verify(token, {
+    alsoAllow: ["agent", "delegated"],
+  });
 
   const { allowed } = await authorizer.evaluate({
-    identity_id: claims.sub,
-    permission: "deals.read",
-    node_id: dealNodeId,
-    ...(acting ? { acting_client_id: acting.actingClientId } : {}),
+    // The person, the agent itself, or the person with acting_agent_id.
+    ...principalOf(claims),
+    permission: "tickets.triage",
+    node_id: ticketNodeId,
   });
 
   return allowed;
 }
 ```
 
-- The answer allows only when the person and the client both hold the permission at the node; the client's refusal is `acting_client_not_granted`. The API's evaluate takes the same `acting_client_id`.
-- The token has no refresh token and lasts the machine-token lifetime or the person's remaining time, whichever is shorter: exchange again when it expires. Once the person signs out, the exchange answers `oauth.invalid_grant`.
-- Canopy's own API refuses a delegated token: it is for the app's API only.
+- A delegated check allows only when the person and the agent both hold the permission at the node; the agent's refusal is `acting_agent_not_granted`. The API's evaluate takes the same `acting_agent_id`. `delegation(claims)` reads `{ identityId, agentId, credentialId }` off a delegated token, to record which agent acted.
+- Both token types name the Environment in `aud`, whatever `audience` and `serviceAudience` say: the verifier accepts one only for the Environment it was built for.
+- The agent's grants are read from `GET /api/v1/agents/:id/grants`, so a scoped key needs `rbac.view_assignments` beside `identity.view` and `hierarchy.view`.
+- A suspend revokes no token already issued: it stays valid until it expires, an hour at most. What stops the agent is the check: its grants come back empty, and the authorizer holds an agent's grants for at most a minute, or drops them at once when the `agent.suspended` webhook reaches `applyEvent` (see Webhooks). Inside an organization that suspended the agent, the check refuses with `staff_entry_refused`.
+- Canopy's own API refuses both token types: they are for the app's API only.
+- Use `@canopy-io/node` 0.30.0 or later (`@canopy-io/nestjs` 0.11.0) for agents.
 
 ## Authorizing in-process
 
@@ -425,7 +446,7 @@ export async function mayViewReports(
 ```
 
 - `scope` defaults to `node`; a `node` check without `node_id` is denied. Use `scope: "app_wide"` only for "holds it anywhere", such as showing a menu item.
-- A decision is `{ allowed, reason, deny_id, organization_id }`. A denial carries `reason` (`permission_not_held`, `outside_grants`, `expired`, `not_yet_effective`, `denied`, `staff_entry_refused`, `acting_client_not_granted`, `node_missing`). `denied` is a deny at the node or above it: it refuses whatever the grants allow, and no grant beneath it undoes it; `deny_id` names that deny, the same id the API's `403` carries in `error.data.deny_id`. `staff_entry_refused` is a node inside an organization that refuses staff, where only a role at the Environment root would allow: `organization_id` names the organization, the id the API's `403` carries in `error.data.organization_id` (`denial_reason` `STAFF_ENTRY_REFUSED`). Both ids are null on every other answer. `onDecision` / `onDenied` options hear every verdict after it is reached, with the whole decision; they are never awaited and cannot change it. A guard also reports to them the refusals it reaches before a check, which `evaluate` never answers: `identity_missing`, `org_missing` and `identity_unknown`. An exhaustive `switch` over `LocalDenialReason` needs all eleven.
+- A decision is `{ allowed, reason, deny_id, organization_id }`. A denial carries `reason` (`permission_not_held`, `outside_grants`, `expired`, `not_yet_effective`, `denied`, `staff_entry_refused`, `acting_agent_not_granted`, `node_missing`). `denied` is a deny at the node or above it: it refuses whatever the grants allow, and no grant beneath it undoes it; `deny_id` names that deny, the same id the API's `403` carries in `error.data.deny_id`. `staff_entry_refused` is a node inside an organization that refuses staff, where only a role at the Environment root would allow: `organization_id` names the organization, the id the API's `403` carries in `error.data.organization_id` (`denial_reason` `STAFF_ENTRY_REFUSED`). Both ids are null on every other answer. `onDecision` / `onDenied` options hear every verdict after it is reached, with the whole decision; they are never awaited and cannot change it. A guard also reports to them the refusals it reaches before a check, which `evaluate` never answers: `identity_missing`, `org_missing` and `identity_unknown`. An exhaustive `switch` over `LocalDenialReason` needs all eleven.
 - Use `@canopy-io/node` 0.29.0 or later. Canopy describes the grants of a person holding a role at the Environment root, while an organization of the Environment refuses staff, as authorization model 3; an older version fails closed for that person with `authorizer.model_version_unknown` (a `500`).
 - To filter a list, do not call `evaluate` per row. `authorizer.accessibleNodes(identityId, permission)` gives the node ids the identity may see as a `Set` for an `IN (...)` filter (`nodes: null, complete: false` past `maxNodes`; `envWide: true` means no filter at all), and `authorizer.grantRoots(...)` gives the roots for a closure-table or path filter. Both name `excludedRoots`, the subtrees cut out from under a root: a deny's, and, under a grant at the Environment root, each organization that refuses staff. A roots filter must exclude them too. `authorizer.permissionsAt(identityId, nodeId)` lists what someone holds at one node, and `permissionsAtMany(identityId, nodeIds)` several nodes from one read. All three answer from the same cache as a check. The write that follows still checks its node.
 - For a menu inside an organization, `authorizer.holdsAnywhereUnder(identityId, permission, orgId)` answers whether the permission is held at the organization or anywhere beneath it (`{ held, roots, excludedRoots }`); inside an organization that refuses staff, only grants at the organization or beneath it count. `app_wide` cannot, since it covers the whole Environment. It is a read for menus, never a guard: the write checks its own node.
@@ -486,7 +507,7 @@ app.post(
 - Verify over the **raw bytes** received. Re-serializing parsed JSON changes spacing or key order and breaks the match; in Express, use `express.raw({ type: "application/json" })` on the webhook route.
 - After a secret rotation the header briefly carries two signatures; either verifies. To roll the new secret out without a gap, pass both: `secret: [newSecret, oldSecret]`.
 - A timestamp more than five minutes from the server's clock is refused as a replay (`toleranceSeconds` widens it).
-- `applyEvent` drops only the subjects a change names (an assignment, a membership, an identity's status), everything for a role, permission, node or schema change and for `organization.staff_entry.changed` (an organization turning staff access on or off), and nothing for a profile edit. It returns what it did.
+- `applyEvent` drops only the subjects a change names (an assignment, a membership, an identity's status, an AI agent suspended or resumed with `agent.suspended` or `agent.resumed`), everything for a role, permission, node or schema change and for `organization.staff_entry.changed` (an organization turning staff access on or off), and nothing for a profile edit. It returns what it did.
 - A delivery reaches one process. Across several instances either fan it out over your own pub/sub, or run `authorizer.replayChanges({ cursor })` on every instance on an interval shorter than `ttlMs`, keeping the cursor it returns. Run `replayChanges` at startup too, to catch up on what a process missed while down.
 - Deliveries are at-least-once. `X-Canopy-Webhook-Id` is the same across retries: use it as an idempotency key for your own handlers. `applyEvent` is safe to repeat.
 - `identity.created` and `identity.updated` (account-scoped events) carry `profile_fields` in `metadata`: the keys of the sign-up answers set or changed, never the answers. Read the answers from `GET /api/v1/identities/:id/detail` when a handler needs them.

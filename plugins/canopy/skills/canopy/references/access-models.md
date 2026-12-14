@@ -22,7 +22,7 @@ Nodes model the customer's structure (regions, departments, sites). Each resourc
 
 ## Agents acting for a person
 
-The same model answers a machine client acting for a person with a `delegated` token, asked twice: the person's grants and the client's, at the same node, and the request passes only when both allow. Pass the token's `act.sub` as `acting_client_id` ([node.md](node.md)); in NestJS, `@AllowDelegatedTokens()` makes `CanopyGuard` do it ([nestjs.md](nestjs.md)). Inside an organization the token carries the person's `org_id`, and a client pinned to an organization acts only for people signed in to it.
+The same model answers an AI agent. On its own token it is a principal like any other, with its own roles. Acting for a person with a `delegated` token it is asked twice: the person's grants and the agent's, at the same node, and the request passes only when both allow. Pass `principalOf(claims)` to the check, which carries the agent as `acting_agent_id` ([node.md](node.md)); in NestJS, `@AllowDelegatedTokens()` makes `CanopyGuard` do it ([nestjs.md](nestjs.md)). Inside an organization the token carries the person's `org_id`, and an agent suspended in an organization is refused inside it.
 
 ## Organizations
 

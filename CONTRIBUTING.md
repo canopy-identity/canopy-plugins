@@ -7,7 +7,7 @@ npm install
 npm run verify
 ```
 
-`verify` checks formatting, that the plugin's version has a changelog entry, that every TypeScript block in the skills compiles against the published SDK packages pinned in `package.json`, that every mobile SDK version the skills name is the one pinned in `mobile-pins.json`, that every account MCP tool a skill or command names is an operation in Canopy's published API spec, and that the branding skill's CSS reference matches the tokens and classes Canopy publishes.
+`verify` checks formatting, that the plugin's version has a changelog entry, that every TypeScript block in the skills compiles against the published SDK packages pinned in `package.json`, that every mobile SDK version the skills name is the one pinned in `mobile-pins.json`, that every account MCP tool a skill or command names is an operation in Canopy's published API spec, and that the branding skill's CSS reference matches the tokens and classes Canopy publishes. In CI, the account tools are checked against `https://staging.canopy-io.com/openapi/api.json` on a pull request into `development` and a push to it, which Canopy publishes from its own `development` branch, and against `https://canopy-io.com` everywhere else, so a release passes only once production serves the operations it names. Locally, `CANOPY_SPEC_URL` points the check at another spec. The CSS reference is always checked against production.
 
 ## The mobile blocks
 

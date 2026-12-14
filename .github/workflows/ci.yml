@@ -17,6 +17,15 @@ jobs:
   verify:
     name: Format, release entry, skill snippets
     runs-on: ubuntu-latest
+    env:
+      # Where the account tools are checked against. A pull request into
+      # development, and a push to it, read https://staging.canopy-io.com,
+      # which Canopy publishes from its own development branch, so a skill
+      # can name an operation that has merged there but not been released.
+      # Everything else, a release pull request into main included, reads
+      # production: the plugin is released only against what production
+      # serves.
+      CANOPY_PUBLISHED_ORIGIN: ${{ (github.base_ref == 'development' || github.ref == 'refs/heads/development') && 'https://staging.canopy-io.com' || 'https://canopy-io.com' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,6 +43,8 @@ jobs:
       # Every account MCP tool a skill or command names is an operation in
       # Canopy's published API spec, so the account MCP server offers it.
       - run: npm run check:account-tools
+        env:
+          CANOPY_SPEC_URL: ${{ env.CANOPY_PUBLISHED_ORIGIN }}/openapi/api.json
       # The branding skill's CSS reference matches the published --hp-*
       # tokens and hp-* classes, both ways.
       - run: npm run check:hosted-css

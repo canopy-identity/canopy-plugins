@@ -124,7 +124,7 @@ A `cnpy_…` API key or an OAuth client secret in front-end code, or in an envir
 
 ## Mishandling the refresh token
 
-Storing a `web` refresh token in `localStorage` (it is an httpOnly cookie for a reason), parsing it, or keeping an old one after a refresh. Replaying a rotated refresh token through the Direct API revokes every session the identity holds; through Hosted Login it ends that sign-in's session. A backend proxy overwrites its stored token on every refresh. Requests that refresh together within 30 seconds, from a confidential client or a backend proxy, are forgiven and all answered with the same new refresh token, so a lock or a shared store built to serialize them is unneeded.
+Storing a `web` refresh token in `localStorage` (it is an httpOnly cookie for a reason), parsing it, or keeping an old one after a refresh. Replaying a rotated refresh token, through the Direct API or Hosted Login, ends the session it belongs to, every token descended from the same sign-in, and the person signs in again on that device. A backend proxy overwrites its stored token on every refresh. Requests that refresh together within 30 seconds, from a confidential client or a backend proxy, are forgiven and all answered with the same new refresh token, so a lock or a shared store built to serialize them is unneeded.
 
 ## A browser app's site listed on the wrong Environment
 

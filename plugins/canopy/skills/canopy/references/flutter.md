@@ -4,7 +4,7 @@ A Flutter app on iOS and Android signs in through Hosted Login as a **public** O
 
 The plugin also signs a person in inside the app, with no browser: `CanopyDirectClient` on Canopy's Direct API with a publishable key marked native, and the embedded sign-in form (`CanopySignIn`) and account form (`CanopyAccount`) drawn as Flutter widgets over it ("Sign-in inside the app: the embedded forms" below). [choosing.md](choosing.md), "Phone apps", says when to take which. Never draw the sign-in screens or call `/v1/identity/auth/*` by hand when the form does it.
 
-Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24) or later. The Dart package depends on nothing beyond the Flutter SDK; installing it adds the native SDKs to the app, `canopy-ios` 0.4.0 and `canopy-android` 0.3.0, pinned exactly by the plugin.
+Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24) or later. The Dart package depends on nothing beyond the Flutter SDK; installing it adds the native SDKs to the app, `canopy-ios` 0.4.1 and `canopy-android` 0.3.1, pinned exactly by the plugin.
 
 ## Set up, once per Environment
 
@@ -24,7 +24,7 @@ In `pubspec.yaml`, at an exact version:
 
 ```yaml
 dependencies:
-  canopy_flutter: 0.3.0
+  canopy_flutter: 0.3.1
 ```
 
 The embedded forms are in the same package: there is nothing more to install for them.

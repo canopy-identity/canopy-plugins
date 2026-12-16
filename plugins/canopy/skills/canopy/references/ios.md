@@ -57,7 +57,7 @@ let canopy = CanopyClient(
 Add the package by its repository address at an exact version. In Xcode, **File > Add Package Dependencies** with `https://github.com/canopy-identity/canopy-ios` and the **Exact Version** rule, then add the product `Canopy` to the app target, and the product `CanopyUI` too for the embedded forms. In a `Package.swift`:
 
 ```text
-.package(url: "https://github.com/canopy-identity/canopy-ios", exact: "0.4.0")
+.package(url: "https://github.com/canopy-identity/canopy-ios", exact: "0.4.1")
 
 .product(name: "Canopy", package: "canopy-ios")
 // Only for the embedded sign-in and account forms:

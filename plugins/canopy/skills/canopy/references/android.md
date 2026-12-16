@@ -34,9 +34,9 @@ android {
 }
 
 dependencies {
-    implementation("com.canopy-io:canopy-android:0.3.0")
+    implementation("com.canopy-io:canopy-android:0.3.1")
     // Only for the embedded sign-in and account forms, at the same version:
-    implementation("com.canopy-io:canopy-android-ui:0.3.0")
+    implementation("com.canopy-io:canopy-android-ui:0.3.1")
 }
 ```
 

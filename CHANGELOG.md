@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.2
+
+The phone references name the released SDKs: `canopy-ios` 0.4.1, `com.canopy-io:canopy-android` and `com.canopy-io:canopy-android-ui` 0.3.1, and `canopy_flutter` 0.3.1. Nothing an app writes changes. The skill's code compiles against them.
+
 ## 0.18.1
 
 The skill says what replaying a refresh token costs. Through the Direct API, as through Hosted Login, a replayed refresh token ends the session it belongs to, every token descended from the same sign-in, and the person signs in again on that device; the person's other sessions go on. `SKILL.md` rule 7 and `references/mistakes.md` said a Direct API replay revoked every session the identity held. The skill's code compiles against `@canopy-io/node` 0.31.0, `@canopy-io/nestjs` 0.11.1, `@canopy-io/browser` 0.8.2, and `@canopy-io/nextjs`, `@canopy-io/react` and `@canopy-io/angular` 0.4.2.

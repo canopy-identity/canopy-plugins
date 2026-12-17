@@ -124,7 +124,7 @@ export class ReportsController {
 
 ### Routes that machines call
 
-A machine client's `client_credentials` token (`type: "service"`) answers `401` from `CanopyTokenGuard` unless the route or controller carries `@AllowServiceTokens()`, and the module's `verify.serviceAudience` names the audience the API answers to (the token's `aud`). There `CanopyGuard` evaluates the client's own grants, chosen from the verified claims; `resolveIdentity: (request) => request.canopyToken?.sub` serves both kinds, because a service token's `sub` is the client's `client_id`.
+A machine client's `client_credentials` token (`type: "service"`) answers `401` from `CanopyTokenGuard` unless the route or controller carries `@AllowServiceTokens()`, and the module's `verify.serviceAudience` names the audience the API answers to (the token's `aud`). There `CanopyGuard` evaluates the client's own grants, chosen from the verified claims and read with `oauth_client.view`; `resolveIdentity: (request) => request.canopyToken?.sub` serves both kinds, because a service token's `sub` is the client's `client_id`.
 
 ```ts
 import { Controller, Post, UseGuards } from "@nestjs/common";
@@ -298,7 +298,7 @@ export class DocumentsService {
 
 - `403`: no identity, no node for a `node` check, no organization for an `org` check, the permission is not held on the node's lineage or a deny refuses it, the node is inside an organization that refuses staff and only a role at the Environment root would allow it, or the identity is unknown to Canopy.
 - `503`: Canopy could not be reached, rate-limited the read, or answered `5xx`. Nothing was decided. Do not map it to `403`.
-- `500`: the API key was rejected, a scoped key lacks `identity.view` or `hierarchy.view`, the node is not in the hierarchy the key can read, or Canopy describes the grants with an authorization model this version does not know (`authorizer.model_version_unknown`). The integration is broken; alert on it. Canopy answers model 3 for a person holding a role at the Environment root while an organization of the Environment refuses staff, so use `@canopy-io/nestjs` 0.10.0 or later (`@canopy-io/node` 0.29.0).
+- `500`: the API key was rejected, a scoped key lacks a scope the check reads (Canopy refuses that read `403 authorization.denied`), the node is not in the Environment's hierarchy as last read, or Canopy describes the grants with an authorization model this version does not know (`authorizer.model_version_unknown`). The integration is broken; alert on it. Canopy answers model 3 for a person holding a role at the Environment root while an organization of the Environment refuses staff, so use `@canopy-io/nestjs` 0.10.0 or later (`@canopy-io/node` 0.29.0).
 - Every `403` reaches the module's `onDecision` / `onDenied` hooks once, with `decision.reason`: `identity_missing` (with an empty `identity_id`), `node_missing`, `org_missing`, `identity_unknown`, or a refusal on the grants (`permission_not_held`, `outside_grants`, `expired`, `not_yet_effective`, `acting_agent_not_granted`, `denied` with the deny in `decision.deny_id`, `staff_entry_refused` with the refusing organization in `decision.organization_id`). The `503` and `500` cases reach neither hook: nothing was decided.
 - `CanopyTokenGuard`: `401` for any rejected token (the reason is on `error.cause`, for logs), `503` when the signing keys cannot be fetched.
 
@@ -327,4 +327,4 @@ export class PaymentsService {
 
 ## The API key
 
-A `full_access` key needs nothing more. A **scoped** key must list `identity.view` (grant roots) and `hierarchy.view` (the hierarchy). Without `hierarchy.view` the tree reads as empty and node checks fail with `500`, not a silent `403`.
+A `full_access` key needs nothing more. A **scoped** key must list `identity.view` (a person's grant roots) and `hierarchy.view` (the hierarchy, for node checks), plus `oauth_client.view` where routes admit service tokens and `rbac.view_assignments` where they admit agent or delegated tokens. A read the key lacks the scope for is refused with `403`, so every guarded route that needs it answers `500`, not a silent `403`.

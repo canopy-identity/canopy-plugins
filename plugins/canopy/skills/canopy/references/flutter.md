@@ -4,7 +4,7 @@ A Flutter app on iOS and Android signs in through Hosted Login as a **public** O
 
 The plugin also signs a person in inside the app, with no browser: `CanopyDirectClient` on Canopy's Direct API with a publishable key marked native, and the embedded sign-in form (`CanopySignIn`) and account form (`CanopyAccount`) drawn as Flutter widgets over it ("Sign-in inside the app: the embedded forms" below). [choosing.md](choosing.md), "Phone apps", says when to take which. Never draw the sign-in screens or call `/v1/identity/auth/*` by hand when the form does it.
 
-Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24) or later. The Dart package depends on nothing beyond the Flutter SDK; installing it adds the native SDKs to the app, `canopy-ios` 0.4.1 and `canopy-android` 0.3.1, pinned exactly by the plugin.
+Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24) or later. The Dart package depends on nothing beyond the Flutter SDK; installing it adds the native SDKs to the app, `canopy-ios` 0.5.0 and `canopy-android` 0.4.0, pinned exactly by the plugin.
 
 ## Set up, once per Environment
 
@@ -13,10 +13,10 @@ Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24)
 
 One client and one pair of addresses serve both platforms, matched exactly, with no wildcards:
 
-- **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use a scheme that is yours alone, such as the application id; it takes letters, digits, `+`, `-` and `.` only, so leave out an underscore.
+- **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use your own reverse-domain name, such as the application id. Neither Android nor iOS reserves a scheme for one app: another app on the phone can declare the same scheme and receive the answer. PKCE binds each sign-in to the app that started it, so that other app cannot sign in with the answer, though it can keep it from reaching your app. The scheme takes letters, digits, `+`, `-` and `.` only, so leave out an underscore.
 - **An `https` address** the app is verified for: a universal link on iOS, an App Link on Android. On the Environment's custom auth domain Canopy hosts the address and the files that verify it: `https://auth.example.com/app/<client_id>/callback` for the sign-in, `https://auth.example.com/app/<client_id>/signed-out` for sign-out ("A verified link on a custom auth domain" below). On iOS the browser sheet can return to one only on iOS 17.4 and later; earlier, `signIn()` throws `CanopyUnsupportedRedirectException`.
 
-Which one: when the Environment has an active custom auth domain and the app's iOS minimum deployment target is 17.4 or later, use the `https` address. The phone hands it only to the app the domain names, where any app on the phone can claim a private-use scheme. Otherwise use the private-use scheme, which works on every Environment and every iOS and Android the plugin supports.
+Which one: when the Environment has an active custom auth domain and the app's iOS minimum deployment target is 17.4 or later, use the `https` address. The phone hands it only to the app the domain names, where any app on the phone can claim a private-use scheme, so it is the stronger address. Otherwise use the private-use scheme, which works on every Environment and every iOS and Android the plugin supports.
 
 ## Install
 
@@ -24,7 +24,7 @@ In `pubspec.yaml`, at an exact version:
 
 ```yaml
 dependencies:
-  canopy_flutter: 0.3.1
+  canopy_flutter: 0.4.0
 ```
 
 The embedded forms are in the same package: there is nothing more to install for them.
@@ -183,14 +183,16 @@ class _HomePageState extends State<HomePage> {
     final canopy = CanopyScope.of(context);
 
     try {
-      // Forgets the session even when a later step fails.
+      // Forgets the session first: the person is signed out of the app
+      // whatever fails after.
       await canopy.signOut();
+    } on CanopyUnreachableException {
+      // Canopy could not be told, so the session may still stand there.
+      _show('Signed out of this app, but Canopy could not be reached.');
     } on CanopyException {
-      // Only a failure before the session was forgotten (Canopy could not be
-      // reached) leaves the person signed in.
-      if (await canopy.isSignedIn()) {
-        _show('Could not sign out. Check the connection and try again.');
-      }
+      // Any other failure also comes after the session was forgotten, such
+      // as the store failing to delete it: the person is signed out, and the
+      // next launch starts signed out.
     }
   }
 
@@ -318,7 +320,7 @@ class ProjectActions extends StatelessWidget {
 }
 ```
 
-- `CanopyCan(permission:, nodeId:, child:, fallback:)` asks whether the person holds the permission at that node (walking its ancestors), or anywhere in the Environment without `nodeId`. It asks when it is first built, when its permission or node changes and when the session changes; a rebuild asks nothing. `CanopySignedIn` and `CanopySignedOut` show their `child` while the session has that status and their `fallback` (nothing by default) otherwise, and ask nothing.
+- `CanopyCan(permission:, nodeId:, child:, fallback:)` asks whether the person holds the permission at that node (walking its ancestors), or anywhere in the Environment without `nodeId`. It asks when it is first built, when its permission or node changes and when the session changes; a rebuild asks nothing. From the moment the client, the permission, the node or whose session it is changes (signed in or out, another person, another organization) until the new answer arrives, it shows `fallback`; a token refresh of the same person in the same organization keeps the child and its state. `CanopySignedIn` and `CanopySignedOut` show their `child` while the session has that status and their `fallback` (nothing by default) otherwise, and ask nothing.
 - Outside a widget: `checkPermission(permission, nodeId:)`, `checkPermissions([CanopyPermissionCheck(...)])` (answered in order; throws the first failure), and `getPermissionState(permission, nodeId:)`, which reads what is held without asking: `CanopyPermissionLoading`, `CanopyPermissionAllowed`, `CanopyPermissionDenied` (with `reason`) or `CanopyPermissionFailed` (with `error`). Show a gated control only on allowed. `listPermissions()` returns every key the person holds anywhere.
 - The checks one frame asks for cross to the native SDK in one message, and the same check asked twice in it crosses once. There, with the `permissions` scope, the access token answers an Environment-wide check (`permissions`) and a check at the session's organization (`org_permissions`) at once; the rest go to `POST /v1/identity/auth/me/permissions/evaluate`, every check asked within 8 milliseconds of the first in one request (up to 100). Each answer is held natively until the token is refreshed, the organization changes or the person signs out; a failed check is held 30 seconds, or as long as `Retry-After` says. The plugin keeps no cache and runs no timer: never add either beside it.
 - These checks decide what a screen shows. They never authorize: a permission removed meanwhile can leave a control showing until the next refresh, about 15 minutes, and your API still checks every request ([node.md](node.md), [nestjs.md](nestjs.md)).
@@ -467,7 +469,7 @@ class _OrganizationSwitcherState extends State<OrganizationSwitcher> {
 - Keeps the session in the native SDK: in the Keychain on iOS, and on Android in a file in the app's private, no-backup storage, encrypted under a key held in the Android Keystore. Never copy the access token into `shared_preferences`, `flutter_secure_storage`, a database or a file of your own: ask `getAccessToken()` each time.
 - Checks the answer's `state` and the ID token's issuer, audience, nonce and expiry before keeping anything.
 - Refreshes the access token when it is within 60 seconds of expiring, and ends the session on its own only when Canopy refuses a refresh, calling `onSessionEnd`; a refresh that could not finish ends nothing.
-- Signs out of both halves: `signOut()` forgets the session, revokes its refresh token, then opens Canopy's end-session page in the browser, so the next sign-in asks for the person again. Clearing the app's own state instead leaves the person's Canopy session in the browser, and the next sign-in comes straight back with no form.
+- Signs out of both halves: `signOut()` forgets the session, revokes its refresh token, then opens Canopy's end-session page in the browser, so the next sign-in asks for the person again. The session is forgotten first, so the person is signed out of the app even with no network, and a sign-in or refresh that finishes after the sign-out keeps nothing. `signOut()` throws `CanopyUnreachableException` when the discovery document cannot be read, or when the revocation got no answer and the browser was closed before it came back on `postLogoutRedirectUri`: the session may then still stand at Canopy. Without a `postLogoutRedirectUri`, closing the browser is how it ends, so the app cannot be told whether Canopy ended the session. When the store cannot delete the session (the Keychain on iOS, the session file on Android), `signOut()` throws `CanopyRefusedException` with the code `server_error` once every other step is done; the next launch starts signed out. A thrown `signOut()` never leaves the person signed in to the app: never show it as "still signed in" or offer to sign out again. Clearing the app's own state instead leaves the person's Canopy session in the browser, and the next sign-in comes straight back with no form.
 
 ## How long a session lasts
 
@@ -477,9 +479,9 @@ A public client's session ends a fixed time after sign-in, however often it refr
 
 Every failure is a `CanopyException`:
 
-- `CanopyCancelledException`: the person closed the browser. Not an error to show: leave the sign-in button where it was. Closing it at sign-out ends nothing more; the session was already forgotten.
-- `CanopyRefusedException`: Canopy answered and refused, or the client refused what it was handed. Branch on `code`: an OAuth error (`invalid_grant`, `invalid_scope`, `login_required`), the API's code (`request.rate_limited`, with `retryAfterSeconds`), or the client's own (`state_mismatch`: the answer was for a sign-in this client did not start; `invalid_token`: the ID token failed its checks; `invalid_issuer`: the discovery document cannot be used, so check the issuer; `server_error`, which also covers a failure on the device that is not Canopy's; `session_changed`: the person signed out while a sign-in or refresh was finishing, and nothing was kept). `needsSignIn` is true for `login_required`, `interaction_required` and `consent_required`, the answers to a `CanopyPrompt.none` sign-in that needs the person: show the sign-in button, never retry silently.
-- `CanopyUnreachableException`: no answer could be read from `url` (no network, or an answer that did not decode). Nothing changed; offer to try again.
+- `CanopyCancelledException`: the person closed the browser. Not an error to show: leave the sign-in button where it was. Closing it at sign-out is not this error: the session was already forgotten, and `signOut()` returns, or throws the unreachable error described above.
+- `CanopyRefusedException`: Canopy answered and refused, or the client refused what it was handed. Branch on `code`: an OAuth error (`invalid_grant`, `invalid_scope`, `login_required`), the API's code (`request.rate_limited`, with `retryAfterSeconds`), or the client's own (`state_mismatch`: the answer was for a sign-in this client did not start; `invalid_token`: the ID token failed its checks; `invalid_issuer`: the discovery document cannot be used, so check the issuer; `server_error`, which also covers a failure on the device that is not Canopy's, its `description` naming only the failure's type; `session_changed`: the person signed out while a sign-in or refresh was finishing, and nothing was kept). `needsSignIn` is true for `login_required`, `interaction_required` and `consent_required`, the answers to a `CanopyPrompt.none` sign-in that needs the person: show the sign-in button, never retry silently.
+- `CanopyUnreachableException`: no answer could be read from `url` (no network, an answer that did not decode, or a redirect). No request follows a redirect: `reason` names the origin it pointed to, and the `issuer` or `baseUrl` must be set to that final address. A refresh that meets one keeps the session. Outside `signOut()` nothing changed: offer to try again. From `signOut()`, the person is already signed out of the app.
 - `CanopyUnsupportedRedirectException`: the redirect or post-logout address cannot receive an answer on this platform: an `https` address on iOS before 17.4, or an `http` one. Use a private-use scheme, or a verified link with the app's iOS minimum deployment target at 17.4.
 
 ## Sign-in inside the app: the embedded forms
@@ -489,7 +491,7 @@ Every failure is a `CanopyException`:
 ### Set up, once per Environment
 
 1. A publishable key marked native: **Access Control → Integrations → Publishable Keys**, **Create Key**, **Used by** set to **Native**. A native key's session returns the refresh token in the response body, which the native SDK keeps (the Keychain on iOS, encrypted under an Android Keystore key on Android); it never reaches Dart. The key is not a secret.
-2. For single sign-on and social sign-in (and linking a social account in the account form): a return address on the `canopyRedirectScheme` scheme, such as `com.example.app:/sso`, under **Redirect URLs** (**Tenant → Authentication**, the **Allowed URLs** tab), passed to the form as `returnUrl`. Without it those buttons are absent. They open the browser sheet on iOS and a Custom Tab on Android; closing the browser returns to the same screen.
+2. For single sign-on and social sign-in (and linking a social account in the account form): a return address on the `canopyRedirectScheme` scheme, such as `com.example.app:/sso`, under **Redirect URLs** (**Tenant → Authentication**, the **Allowed URLs** tab), passed to the form as `returnUrl`. Without it those buttons are absent. They open the browser sheet on iOS and a Custom Tab on Android; closing the browser returns to the same screen. Another app can declare the same scheme and receive the return, but each start carries a PKCE challenge that only the native client's verifier answers, so that app cannot sign in with it, though it can keep it from reaching your app. An `https` address on a domain verified for the app, an App Link on Android and a universal link on iOS (17.4 and later), cannot be claimed by another app, so it is the stronger return address; the `canopy_flutter` README's "Return addresses" has the setup for each platform.
 3. For passkeys: "Passkeys in the form" below.
 4. The app's API verifies the form's access tokens with the Environment's id as `audience`: a Direct API token's `aud` is the Environment's id, never a client id. An API that also takes the app's Hosted Login tokens lists both, `[clientId, environmentId]` ([node.md](node.md)).
 
@@ -572,7 +574,7 @@ The form's session is the client's, kept by the native SDK on the same session l
 - `snapshot` and the `changes` stream carry a `CanopyDirectSessionSnapshot` (`status`, `identity`, `error`, and `isSignedIn`); `getIdentity()` reads the person.
 - `CanopyScope`, `CanopySignedIn`, `CanopySignedOut` and `CanopyCan` read a `CanopyClient` only. In an app that signs in through the form, build from `client.changes` (with `client.snapshot` as the initial data) and ask `checkPermission` directly.
 - `switchOrganization(organizationId)` moves the session into another organization, with no browser.
-- `signOut()` forgets the session, then asks Canopy to end it, with no browser page.
+- `signOut()` forgets the session, then asks Canopy to end it, with no browser page. Whatever Canopy answers, the person is signed out here. Only no answer at all throws (`CanopyUnreachableException`), since the session may still stand at Canopy; when the store cannot delete the session, it throws `CanopyRefusedException` with the code `server_error`, and the next launch starts signed out.
 - A `CanopyClient` does not read this session, nor this client the Hosted Login one: each keeps its own. Read the session from the client that signed the person in.
 
 ### Emailed links

@@ -6,7 +6,7 @@ npm install @canopy-io/node
 
 ## The client
 
-Server-to-server calls use an API key (`cnpy_…`), never shipped to a browser. Responses come back unwrapped, lists page with `for await`, and errors carry a stable `code`.
+Server-to-server calls use an API key (`cnpy_…`), never shipped to a browser. A bearer `accessToken` in its place must be a Console user's token; an identity's token is accepted only on the organization routes (`/api/v1/organizations/*`, `/api/v1/access-previews/*`), and anything else answers `403 auth.wrong_principal_type`. Responses come back unwrapped, lists page with `for await`, and errors carry a stable `code`.
 
 ```ts
 import { Canopy, isCanopyError } from "@canopy-io/node";
@@ -45,7 +45,7 @@ export async function listEmails(): Promise<string[]> {
 }
 ```
 
-Every error Canopy sends has a `code`, framework refusals included (`request.validation_failed`, `request.not_found`). It is null only when something else answered, such as a proxy.
+Every error Canopy sends has a `code`, framework refusals included (`request.validation_failed`, `request.not_found`). It is null only when something else answered, such as a proxy. `error.correlationId` is the id Canopy logged the request under: log it, and quote it to Canopy's support.
 
 Anything without a typed wrapper goes through `canopy.client.request`, with the same envelope handling, errors and retries:
 
@@ -62,26 +62,25 @@ export const recentEvents = () =>
 
 The client retries only what is safe to replay (idempotent methods on `5xx`, and any `429`). Do not wrap it in your own retry loop.
 
-Every public `POST` whose repeat would create, rotate or send something a second time honours `Idempotency-Key`: creates (API keys, webhooks, OAuth clients, nodes, organizations, invitations, SCIM tokens), every secret and key rotation, password reset emails, exports and imports. Its generated types and its API reference page show the header. With the same key a repeat gets the first answer and does nothing twice, so a dropped connection never mints a second secret or rotates twice. Send a key you keep for that one operation and declare the call `idempotent`, and the client also retries it on a `5xx`, a dropped connection and `409 idempotency.request_in_progress`:
+Every public `POST` whose repeat would create, rotate or send something a second time honours `Idempotency-Key`: creates (API keys, webhooks, OAuth clients, nodes, organizations, invitations, SCIM tokens), every secret and key rotation, password reset emails, exports and imports. Its generated types and its API reference page show the header. With the same key a repeat gets the first answer and does nothing twice, so a dropped connection never mints a second secret or rotates twice. `canopy.organizations.create`, `createInvite`, `mintDirectoryToken` and `rotateDirectoryToken`, and `canopy.agents.addCredential` and `assignRole`, take `{ idempotencyKey }` as their last argument. Through `canopy.client.request`, spread `withIdempotency({ idempotencyKey })`. Either way, send a key you keep for that one operation, and the client also retries the call on a `5xx`, a dropped connection and `409 idempotency.request_in_progress`; without a key it is sent once:
 
 ```ts
 import { randomUUID } from "node:crypto";
 
-import { Canopy } from "@canopy-io/node";
+import { Canopy, withIdempotency } from "@canopy-io/node";
 
 const canopy = new Canopy({ apiKey: process.env.CANOPY_API_KEY });
 
 export const createReportingKey = () =>
   canopy.client.request("POST", "/api/v1/api-keys", {
     body: { name: "Reporting", access_mode: "scoped", scopes: ["audit.view"] },
-    headers: { "Idempotency-Key": randomUUID() },
-    idempotent: true,
+    ...withIdempotency({ idempotencyKey: randomUUID() }),
   });
 ```
 
 - `409 idempotency.outcome_unknown`: an earlier attempt started and its result was not recorded, so it is not run again. Check whether it took effect, then use a new key.
 - `422 idempotency.key_reused_with_different_request`: the key was used for a different request (another body, `If-Match` or Environment). Use one key per operation.
-- Never declare `idempotent` on a `POST` that does not declare the header: it was left without one because a repeat is already harmless or refused, and the client must not retry it blind.
+- Never send the key, or declare `idempotent`, on a `POST` that does not declare the header, such as `POST /api/v1/assignments/bulk-create`: it was left without one because a repeat is already harmless or refused, and the client must not retry it blind.
 - A key that rotates itself cannot retry: its old secret stops working at once. Rotate a key with another credential.
 
 Lists are paged: `{ items, pagination }`, 20 per page by default and at most 100 (`take`). Every list wrapper returns a `Paginator` (`for await`, `.all()`, `.first()`), including `identities.sessions` and `organizations.listDirectoryGroups`. A list read through `canopy.client.request`, such as `GET /api/v1/nodes`, answers one page; walk it with `paginate` rather than reading the first page as the whole. `permissions.evaluateBulk` takes 1 to 100 checks and refuses more with a `400`.
@@ -140,7 +139,7 @@ export async function provisionStaging(applicationId: string) {
 - An Environment-level route called with an account key and no Environment answers `400 api_key.environment_required`; an Environment key on an Account route answers `403`.
 - Turning on `mfa.mfa_required`, `passkey_login_enabled`, `organizations_create_on_signup` or `organizations_membership_required`, creating an organization, or enabling a third social provider in one Environment needs the Starter plan or above. On Free it answers `403 plan_feature_unavailable` (the provider, `409 plan_limit_exceeded`), with the plan that lifts it in `data.required_plan`. Stop the script and tell the user; do not retry it or reach the setting another way.
 - An `If-Match` that is not a whole number answers `400 if_match.invalid`; leave the header out to skip the check.
-- `canopy.identities.update(id, input, { ifMatch })` takes the identity's `version` the same way. A route the client does not wrap takes it through `withConcurrency`, as above: API keys, publishable keys, branding, the access model (the `version` `GET /api/v1/access-model` returns), an Environment import, SSO activation and disabling, and SCIM group mappings.
+- `canopy.identities.update(id, input, { ifMatch })` takes the identity's `version` the same way, and so do `canopy.roles.setPermissions` (the role's) and `canopy.organizations.mapDirectoryGroup` and `unmapDirectoryGroup` (the directory group's). A route the client does not wrap takes it through `withConcurrency`, as above: API keys, publishable keys, branding, the access model (the `version` `GET /api/v1/access-model` returns), an Environment import, SSO activation and disabling, and SCIM group mappings.
 - A person's answers to the Environment's sign-up fields are the identity's `profile`, by field key, kept apart from `metadata`. `GET /api/v1/identities/:id/detail` (`ResponseBody<"ApiIdentitiesController_getIdentityDetail">`) returns them with the identity's `version`, every field included, one the person does not see too. `canopy.identities.create` takes `profile`, and `canopy.identities.update(id, { profile: { company_size: "large", seats: null } }, { ifMatch })` changes only the answers it names, `null` taking an optional one away. Each answer is checked as the sign-up form checks it; a wrong one answers `400 identity.profile_invalid`. A required field left unanswered is asked of the person at their next sign-in. Replacing `metadata` never changes an answer, and an answer never belongs in `metadata`.
 
 ## Branding the hosted pages
@@ -267,6 +266,7 @@ export async function authenticate(
 - When the backend reaches Canopy at a different address than the one its tokens name (a container calling `http://canopy.localhost:8080` while `iss` reads `https://auth.example.com/environments/<id>`), an issuer derived from `CANOPY_BASE_URL` matches no token. Pass both: `issuer` exactly as `iss` reads, and `jwksUri` (`<reachable origin>/environments/<id>/.well-known/jwks.json`) for where to fetch the signing keys. Canopy serves them only on its own hosts (the address its tokens name, a loopback address or a `*.localhost` name); any other hostname, such as a Docker service name, answers `404 auth.domain_host_not_served`. `CANOPY_BASE_URL` stays the address the client calls.
 - Pre-auth tokens (issued before an administrator picks an Account) are refused by default. Leave it that way.
 - `claims.amr` says how the session was proven (`pwd`, `otp`, `sso`, `fed` with the provider for a social sign-in such as `["fed", "google"]`, `hwk` for a passkey sign-in, which carries `mfa` with it as `["hwk", "mfa"]`, plus `mfa` after a second factor). A remembered device that stood in for the second factor adds `remembered_device` beside `mfa`. Require `claims.amr?.includes("mfa")` before a sensitive action if the product needs it, and refuse `remembered_device` too when the factor must have been cleared in this sign-in. That depends on the plan: only Starter and above can turn on a second-factor requirement or passkey sign-in, so on a Free Account that never had either no token carries `mfa`, and a check that demands it refuses everyone.
+- A token carrying `permissions` and an `org_id` carries `org_permissions` too: the keys held at that organization (`org_permissions_overflow` when cut short). It answers a check at the organization itself only; a node beneath it can carry its own grants and denies, so check there with `LocalAuthorizer`. `claims.sid` names the session, the same across refreshes.
 - **Custom claims.** An Environment can map facts of its own onto the token (Console: Tenant → Tokens & Keys → Custom claims, or `PUT /api/v1/token-claims`): a `plan` copied from the identity's or organization's metadata, say. Name them to `verify` to read them typed; each is optional, because a value that is not stored is left off the token, and so is one that did not fit the token's size limit, which `claims.custom_claims_overflow` reports. A claim can also read a person's answer to a sign-up field of the Environment's own (source `identity.profile.<key>`): treat it as what the person told you, never as something to authorize on when the person may edit it. Treat an absent claim as "not set", and when `custom_claims_overflow` is true read the value from the API instead of trusting the token to be complete, where the app already holds an API key; an app with none must still start, and treats an overflowed claim as "not set" ([mistakes.md](mistakes.md)).
 
 ```ts
@@ -332,7 +332,7 @@ export async function mayImportOrders(
 }
 ```
 
-- A client's grants are read from `GET /api/v1/oauth-clients/:id/grants` and cached apart from people's. `applyEvent` invalidates one from the `client_id` an assignment webhook carries in `data.metadata.client_id`; by hand, `authorizer.invalidate(clientId, { principalType: "service" })`.
+- A client's grants are read from `GET /api/v1/oauth-clients/:id/grants`, so a scoped key needs `oauth_client.view`, and are cached apart from people's. `applyEvent` invalidates one from the `client_id` an assignment webhook carries in `data.metadata.client_id`; by hand, `authorizer.invalidate(clientId, { principalType: "service" })`.
 - Never take the principal type from the request: read it off the verified claims.
 - Without `serviceAudience` a service token is refused (`token.audience_unverified`); one minted for another API answers `token.audience_mismatch`.
 
@@ -373,7 +373,7 @@ export async function tokenForPerson(
 ```
 
 - `token()` holds the agent's token until a minute before it expires; `actFor()` holds one per person, never past the person's own token. Neither has a refresh token: call again and the SDK asks Canopy only when it must. A secret credential is `{ kind: "secret", secret }`; on a custom auth domain pass `issuer` instead of `environmentId`.
-- A refusal throws `CanopyError` with the OAuth error as its code: `oauth.invalid_client` for a credential that does not prove the agent or a suspended agent, `oauth.invalid_grant` once the person has signed out or for a person in an organization the agent is suspended in.
+- A refusal throws `CanopyError` with the OAuth error as its code: `oauth.invalid_client` for a credential that does not prove the agent or a suspended agent, `oauth.invalid_grant` once the person has signed out or for a person in an organization the agent is suspended in, and `oauth.invalid_request` with status `429` and `retryAfterMs` past the agent's own token limits. One address asking the token endpoint too often is answered `429` with `request.rate_limited`; `error.isRateLimited` is true for both.
 
 The API's side: admit `agent` and `delegated` only on the routes an agent may call, and let `principalOf` name the subject of the check:
 
@@ -415,7 +415,7 @@ export async function mayTriageTicket(
 
 - A delegated check allows only when the person and the agent both hold the permission at the node; the agent's refusal is `acting_agent_not_granted`. The API's evaluate takes the same `acting_agent_id`. `delegation(claims)` reads `{ identityId, agentId, credentialId }` off a delegated token, to record which agent acted.
 - Both token types name the Environment in `aud`, whatever `audience` and `serviceAudience` say: the verifier accepts one only for the Environment it was built for.
-- The agent's grants are read from `GET /api/v1/agents/:id/grants`, so a scoped key needs `rbac.view_assignments` beside `identity.view` and `hierarchy.view`.
+- The agent's grants are read from `GET /api/v1/agents/:id/grants`, so a scoped key needs `rbac.view_assignments` beside `identity.view` and `hierarchy.view`, for the agent's own token and a delegated one alike.
 - A suspend revokes no token already issued: it stays valid until it expires, an hour at most. What stops the agent is the check: its grants come back empty, and the authorizer holds an agent's grants for at most a minute, or drops them at once when the `agent.suspended` webhook reaches `applyEvent` (see Webhooks). Inside an organization that suspended the agent, the check refuses with `staff_entry_refused`.
 - Canopy's own API refuses both token types: they are for the app's API only.
 - Use `@canopy-io/node` 0.30.0 or later (`@canopy-io/nestjs` 0.11.0) for agents.
@@ -451,7 +451,7 @@ export async function mayViewReports(
 - To filter a list, do not call `evaluate` per row. `authorizer.accessibleNodes(identityId, permission)` gives the node ids the identity may see as a `Set` for an `IN (...)` filter (`nodes: null, complete: false` past `maxNodes`; `envWide: true` means no filter at all), and `authorizer.grantRoots(...)` gives the roots for a closure-table or path filter. Both name `excludedRoots`, the subtrees cut out from under a root: a deny's, and, under a grant at the Environment root, each organization that refuses staff. A roots filter must exclude them too. `authorizer.permissionsAt(identityId, nodeId)` lists what someone holds at one node, and `permissionsAtMany(identityId, nodeIds)` several nodes from one read. All three answer from the same cache as a check. The write that follows still checks its node.
 - For a menu inside an organization, `authorizer.holdsAnywhereUnder(identityId, permission, orgId)` answers whether the permission is held at the organization or anywhere beneath it (`{ held, roots, excludedRoots }`); inside an organization that refuses staff, only grants at the organization or beneath it count. `app_wide` cannot, since it covers the whole Environment. It is a read for menus, never a guard: the write checks its own node.
 - Answers are cached for at most 60 seconds (`ttlMs`, up to 300 000). That is the revocation delay unless webhooks reach `applyEvent` (see Webhooks). Use `canopy.permissions.evaluate` for a decision that must be fresh. A refresh sends the held grants' and hierarchy's `ETag`, and Canopy answers `304` when nothing changed, so the default costs one small request per active identity a minute: never raise `ttlMs` to save calls, since it only lengthens the revocation delay.
-- A scoped API key needs `identity.view` and `hierarchy.view`. Without `hierarchy.view`, node checks throw `CanopyAuthorizerError` instead of answering `false`: treat that as a broken integration (`500`), not a denial.
+- A scoped API key needs the scope that reads each subject's grants (`identity.view` for a person, `oauth_client.view` for a machine client, `rbac.view_assignments` for an AI agent) and `hierarchy.view` for node checks. A read the key lacks the scope for is refused `403 authorization.denied`, and the check rejects with that `CanopyError`; a node the tree does not contain (outside this Environment, or created since the tree was read) throws `CanopyAuthorizerError` instead of answering `false`. Treat both as a broken integration (`authorizationErrorStatus` answers `500`), not a denial.
 - Mapping failures to HTTP statuses: see [express.md](express.md).
 
 ## Webhooks
@@ -507,7 +507,7 @@ app.post(
 - Verify over the **raw bytes** received. Re-serializing parsed JSON changes spacing or key order and breaks the match; in Express, use `express.raw({ type: "application/json" })` on the webhook route.
 - After a secret rotation the header briefly carries two signatures; either verifies. To roll the new secret out without a gap, pass both: `secret: [newSecret, oldSecret]`.
 - A timestamp more than five minutes from the server's clock is refused as a replay (`toleranceSeconds` widens it).
-- `applyEvent` drops only the subjects a change names (an assignment, a membership, an identity's status, an AI agent suspended or resumed with `agent.suspended` or `agent.resumed`), everything for a role, permission, node or schema change and for `organization.staff_entry.changed` (an organization turning staff access on or off), and nothing for a profile edit. It returns what it did.
+- `applyEvent` drops only the subjects a change names (an assignment, the holders a bulk assignment event lists in `metadata.affected`, `assignment.bulk_created` included, a membership, an identity's status, an AI agent suspended or resumed with `agent.suspended` or `agent.resumed`), everything for a role, permission, node or schema change and for `organization.staff_entry.changed` (an organization turning staff access on or off), and nothing for a profile edit. It returns what it did.
 - A delivery reaches one process. Across several instances either fan it out over your own pub/sub, or run `authorizer.replayChanges({ cursor })` on every instance on an interval shorter than `ttlMs`, keeping the cursor it returns. Run `replayChanges` at startup too, to catch up on what a process missed while down.
 - Deliveries are at-least-once. `X-Canopy-Webhook-Id` is the same across retries: use it as an idempotency key for your own handlers. `applyEvent` is safe to repeat.
 - `identity.created` and `identity.updated` (account-scoped events) carry `profile_fields` in `metadata`: the keys of the sign-up answers set or changed, never the answers. Read the answers from `GET /api/v1/identities/:id/detail` when a handler needs them.

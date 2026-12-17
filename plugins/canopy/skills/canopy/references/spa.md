@@ -109,11 +109,12 @@ In React, use `@canopy-io/react` ([react.md](react.md)), and in Angular `@canopy
 ## What the package does, so the app does not
 
 - Keeps the tokens in memory only. A reload empties memory; `start()` gets new tokens with `prompt=none` while the person's Canopy session lasts, so nothing goes in `localStorage` or `sessionStorage`. `sessionStorage` holds only the PKCE verifier and `nonce` for the round trip, removed when it returns.
-- Checks `state` against the sign-in this browser started, and removes `code` and `state` from the address bar.
+- Checks `state` against the sign-in this browser started, and removes `code` and `state` from the address bar, only on the `redirectUri` page: another OAuth provider's return elsewhere in the app is left alone.
+- Keeps `returnTo` on the app's site: `signIn({ returnTo })` stores, and `result.returnTo` hands back, a path on the app's origin, and anything else comes back as `/`, so navigating to it is safe.
 - Sends one refresh at a time, so the rotated refresh token is never presented twice from the page.
 - Runs `start()` once however often it is called, so a framework that runs its effects twice exchanges the code once.
 - Batches permission checks and holds their answers, and the organizations list, until the token changes, so a page asks once, not once per control or per render.
-- Signs out of both halves: revokes the refresh token, then sends the browser to the end-session endpoint with the ID token as the hint. Without the second half the next `start()` signs the person straight back in.
+- Signs out of both halves: revokes the refresh token, then sends the browser to the end-session endpoint with the ID token as the hint. Without the second half the next `start()` signs the person straight back in. The app's other open tabs signed in as the same person forget their session at once and call `onSessionEnd` with `login_required`; build nothing for it.
 
 ## How long a session lasts
 

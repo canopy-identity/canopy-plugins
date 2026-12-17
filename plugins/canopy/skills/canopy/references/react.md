@@ -30,7 +30,7 @@ export function Root({ children }: { children: ReactNode }) {
 
 - `scopes` defaults to `openid`, `profile` and `email`. The `permissions` scope works only on a client registered with it: a client created with the defaults may request `openid`, `profile` and `email` alone, and refuses any other scope with `invalid_scope`, so every sign-in fails. Add `"permissions"` to `scopes` only when the OAuth client's **Scopes** (ticked in the Console's **Register OAuth Client** or **Edit OAuth Client** dialog, or `scopes` on the API) include it; when you cannot tell, leave `scopes` out. Every check still works without it, asked from the API instead of answered by the token.
 - The provider creates one client and starts it once: it finishes a sign-in Canopy has just answered, or resumes the session silently (`prompt=none`) and comes back to the page. StrictMode's double effect is safe; the runs are shared. Never call `start()` yourself beside it.
-- `onRedirectCallback` gets the page the sign-in started on; hand it to the app's router (React Router's `navigate`, Next.js's `router.replace`). Without it the provider replaces the address through `history`, which a router does not see.
+- `onRedirectCallback` gets the page the sign-in started on, always a path on the app's origin (anything else comes back as `/`); hand it to the app's router (React Router's `navigate`, Next.js's `router.replace`). Without it the provider replaces the address through `history`, which a router does not see.
 - `resume={false}` on a public site: a sign-in coming back is still finished, but an anonymous visitor is never sent to Canopy.
 - To use the same client outside React (a fetch wrapper, a router loader), create it with `createCanopyBrowserClient` and pass `client={canopy}` instead of the options.
 - It renders on the server and does nothing there. Next.js App Router: put the provider in a `"use client"` component; the package's modules are already marked. A Next.js app with a server of its own signs in there instead, with `@canopy-io/nextjs` ([nextjs-app.md](nextjs-app.md)): pages arrive signed in and no token reaches the browser.
@@ -70,7 +70,7 @@ export function Header() {
 }
 ```
 
-- `useAuth()`: `{ status, isLoading, isSignedIn, userId, orgId, getAccessToken, signIn, signOut, error }`. `status` is `loading` until the provider knows, then `signed-in` or `signed-out`.
+- `useAuth()`: `{ status, isLoading, isSignedIn, userId, orgId, getAccessToken, signIn, signOut, error }`. `status` is `loading` until the provider knows, then `signed-in` or `signed-out`. `signOut()` also signs the person out in the app's other open tabs.
 - `<SignedIn>` and `<SignedOut>` render nothing while loading, so a sign-in button does not flash. `<RequireAuth fallback={…}>` sends a signed-out reader to Canopy's sign-in and back to the same page: wrap private routes in it.
 - `useUser<TCustom>()` returns the ID token's claims (`sub`, `email`, `name`, and the Environment's custom claims marked for the ID token, each optional). Show them; never authorize from them.
 - `useAuth().error` is `CanopyAuthError` (Canopy answered; `needsSignIn` means just show the button) or `CanopyConnectionError` (no answer could be read: on a page that never signed in, check **Allowed web origins**).

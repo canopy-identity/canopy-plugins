@@ -30,7 +30,7 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-- `provideCanopy` starts the client once, before the router's first navigation: it finishes a sign-in Canopy has just answered, or resumes the session silently (`prompt=none`), and puts the page the sign-in started on in the address bar, so the first navigation lands there. Never call `start()` yourself beside it. The router never sees the callback path, so it needs no route.
+- `provideCanopy` starts the client once, before the router's first navigation: it finishes a sign-in Canopy has just answered, or resumes the session silently (`prompt=none`), and puts the page the sign-in started on in the address bar, so the first navigation lands there. That page is always a path on the app's origin (anything else comes back as `/`). Never call `start()` yourself beside it. The router never sees the callback path, so it needs no route.
 - `resume: false` on a public site: a sign-in coming back is still finished, but an anonymous visitor is never sent to Canopy.
 - `scopes` defaults to `openid`, `profile` and `email`. The `permissions` scope works only on a client registered with it: a client created with the defaults refuses any other scope with `invalid_scope`, and every sign-in fails. Add `"permissions"` only when the OAuth client's **Scopes** (ticked in the Console's **Register OAuth Client** or **Edit OAuth Client** dialog, or `scopes` on the API) include it; when you cannot tell, leave `scopes` out. Every check still works without it, asked from the API instead.
 - `canopyAuthInterceptor` adds `Authorization: Bearer` with a current token (refreshed first when it is about to expire) to requests for `apiOrigins` only. Never add the token by hand, and never list a third party's origin. Your API verifies it with `TokenVerifier` and `audience` set to the public `client_id` ([node.md](node.md)).
@@ -94,7 +94,7 @@ export class HeaderComponent {
 }
 ```
 
-- `CanopyAuth` signals: `status()` (`loading` until the session is known, then `signed-in` or `signed-out`), `isLoading()`, `isSignedIn()`, `user()` (the ID token's claims; show them, never authorize from them), `organization()`, `accessTokenClaims()` and `error()`. Methods: `signIn()`, `signOut()`, `getAccessToken()`, `switchOrganization(id)`.
+- `CanopyAuth` signals: `status()` (`loading` until the session is known, then `signed-in` or `signed-out`), `isLoading()`, `isSignedIn()`, `user()` (the ID token's claims; show them, never authorize from them), `organization()`, `accessTokenClaims()` and `error()`. Methods: `signIn()`, `signOut()`, `getAccessToken()`, `switchOrganization(id)`. `signOut()` also signs the person out in the app's other open tabs.
 - `*canopySignedIn` (with an optional `else`) and `*canopySignedOut` render nothing while the session loads, so a sign-in button does not flash.
 - `error()` is `CanopyAuthError` (Canopy answered; `needsSignIn` means just show the button) or `CanopyConnectionError` (no answer could be read: on a page that never signed in, check **Allowed web origins**).
 

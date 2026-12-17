@@ -109,6 +109,7 @@ export default app;
 Notes:
 
 - Create the verifier and the authorizer **once**, at module level. Per-request instances throw away the key-set and grant caches, which turns every request into network calls.
+- A scoped API key needs the scopes the authorizer reads with: `identity.view`, `hierarchy.view`, and `oauth_client.view` or `rbac.view_assignments` where a route admits a machine client or an AI agent. A read it lacks is refused `403`, the check rejects with that `CanopyError`, and `authorizationErrorStatus` answers `500`. Log `error.correlationId` with it.
 - The node comes from the route or from your own records (the node a document belongs to), never from a query string or header the caller sets freely.
 - Fastify, Hono, Koa or a Next.js route handler: the same two steps. Verify the bearer token, then call `authorizer.evaluate`, mapping errors with `authorizationErrorStatus`.
 - A route an AI agent may call widens only its own verification, `verify(token, { alsoAllow: ["agent", "delegated"] })`, and spreads `principalOf(claims)` into the check in place of `identity_id: claims.sub`, so the agent's own roles answer for its own token and both the person's and the agent's for a delegated one: see [node.md](node.md), "AI agents".

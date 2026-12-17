@@ -139,6 +139,73 @@ export default async function SignInPage({
 - Sign-up and accepting an invitation ask the Environment's sign-up fields, with nothing to configure. A sign-in whose person owes a required answer shows **Finish your profile** (`onScreenChange` is called with `"finish-profile"`): the proxy forwards `POST …/login/profile`, and seals the session into the cookie, and the form goes to `returnTo`, only once the answers are saved. Through Hosted Login the hosted pages ask the same fields before the callback.
 - The proxy also forwards the form's invitation and emailed-link calls. When the Environment's **Auth email links land on** is the app's origin, render the same form at `app/verify-email/page.tsx`, `app/reset-password/page.tsx` and `app/accept-invite/page.tsx`, outside `protect`, before changing that setting. An invitation is accepted with the session cookie's person when they are the one invited, and someone signed in as another person is offered **Sign out**.
 
+A person in several organizations moves between them with `switchOrganization(id)` on a Direct API client in `session: "server"` mode (`createCanopyDirectClient` from `@canopy-io/browser`, which comes with this package; pnpm needs it in your own `package.json` too), built from the same props. The proxy sends the switch with the session's refresh token, seals the new session into the cookie and drops the step-up proof; the page receives who is signed in and no token. Call `router.refresh()` after it, so `auth()` reads the new organization. The proxy forwards no organization list: take the ids from your server, and the session's organization from `(await auth()).organization.orgId`, passed as `current` so the select shows it.
+
+```tsx
+// app/organization-switch.tsx, rendered by a server component with
+// {...await signInFormProps()}, the organizations, and
+// current={(await auth()).organization.orgId ?? null}
+"use client";
+
+import { createCanopyDirectClient } from "@canopy-io/browser";
+import type { SignInFormConfig } from "@canopy-io/nextjs";
+import { useRouter } from "next/navigation";
+import { useMemo } from "react";
+
+export function OrganizationSwitch({
+  organizations,
+  current,
+  ...config
+}: SignInFormConfig & {
+  organizations: { id: string; name: string }[];
+  current: string | null;
+}) {
+  const router = useRouter();
+  const direct = useMemo(
+    () =>
+      createCanopyDirectClient({
+        publishableKey: config.publishableKey,
+        baseUrl: config.directPath,
+        publicBaseUrl: config.canopyOrigin,
+        session: "server",
+        identity: config.identity,
+      }),
+    [
+      config.publishableKey,
+      config.directPath,
+      config.canopyOrigin,
+      config.identity,
+    ],
+  );
+
+  async function choose(organizationId: string): Promise<void> {
+    const step = await direct.switchOrganization(organizationId);
+
+    // Any other step is a second factor the organization asks for first:
+    // answer it as after a sign-in, then refresh.
+    if (step.status === "signed-in") {
+      router.refresh();
+    }
+  }
+
+  return (
+    <select
+      value={current ?? ""}
+      onChange={(event) => void choose(event.target.value)}
+    >
+      {current === null && <option value="">Choose an organization</option>}
+      {organizations.map((organization) => (
+        <option key={organization.id} value={organization.id}>
+          {organization.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+```
+
+`useOrganization().switchOrganization` in `@canopy-io/react` is a Hosted Login round trip in the browser; it does not move a session this server holds.
+
 ## The account page
 
 `<AccountForm>` from `@canopy-io/nextjs/account-form`, with `accountFormProps()` from `@canopy-io/nextjs`, draws Canopy's hosted security page in a page of the app for the person the session cookie names: profile, password, email, sessions, second factors, passkeys, recovery codes and linked social accounts. Its calls go through the same `/auth/direct` route, which adds the session's token and keeps the step-up proof in its own cookie, so neither reaches the browser.
@@ -227,7 +294,7 @@ export function Avatar() {
 ```
 
 - `clientSession` hands a client component who is signed in and the organization, and no token. The client entry sends no request.
-- A permission answer reaches a client component as a prop, decided by `can()` in the server component that renders it. Never add `@canopy-io/react` or `@canopy-io/browser` to a Next.js app that uses this package: it would start a second, browser-side sign-in.
+- A permission answer reaches a client component as a prop, decided by `can()` in the server component that renders it. Never add `@canopy-io/react` or `@canopy-io/browser` to a Next.js app that uses this package: it would start a second, browser-side sign-in. The one exception is the `session: "server"` Direct API client above, which holds no token.
 
 ## Upgrading from 0.2
 

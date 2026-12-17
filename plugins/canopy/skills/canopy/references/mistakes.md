@@ -170,7 +170,7 @@ Mapping a dozen metadata keys onto the access token to save a request puts a few
 
 ## A scoped API key without the read scopes
 
-The guard and `LocalAuthorizer` read grant roots (`identity.view`) and the hierarchy (`hierarchy.view`). Missing either one shows up as `500`s on guarded routes. Add the scopes; do not catch the error.
+The guard and `LocalAuthorizer` read grant roots (`identity.view` for a person, `oauth_client.view` for a machine client, `rbac.view_assignments` for an AI agent) and the hierarchy (`hierarchy.view`). Canopy refuses a read the key lacks the scope for with `403 authorization.denied`, which shows up as `500`s on guarded routes, never as an empty tree. Add the scopes; do not catch the error.
 
 ## The embedded form behind the Hosted Login provider
 
@@ -206,7 +206,7 @@ On the page a social account link comes back to, the Direct API client's `start(
 
 ## A Next.js app signing in from the browser
 
-Using `@canopy-io/react` or `@canopy-io/browser` in a Next.js app that has a server of its own, or both beside `@canopy-io/nextjs`. The page then renders signed out on the server, a second sign-in runs in the browser, and tokens sit in browser memory. Sign in on the server with `@canopy-io/nextjs` and hand client components `clientSession` ([nextjs-app.md](nextjs-app.md)).
+Using `@canopy-io/react` or `@canopy-io/browser` in a Next.js app that has a server of its own, or both beside `@canopy-io/nextjs`. The page then renders signed out on the server, a second sign-in runs in the browser, and tokens sit in browser memory. Sign in on the server with `@canopy-io/nextjs` and hand client components `clientSession` ([nextjs-app.md](nextjs-app.md)). Switching organization there is the one browser call: `switchOrganization` on a Direct API client with `session: "server"`, through the proxy, then `router.refresh()`, never `useOrganization()` from `@canopy-io/react`.
 
 ## Signing in inside an embedded web view
 

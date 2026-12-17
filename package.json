@@ -36,7 +36,7 @@
     "@canopy-io/angular": "0.4.3",
     "@canopy-io/browser": "0.9.0",
     "@canopy-io/nestjs": "0.11.2",
-    "@canopy-io/nextjs": "0.4.3",
+    "@canopy-io/nextjs": "0.5.0",
     "@canopy-io/node": "0.32.0",
     "@canopy-io/react": "0.4.3",
     "@nestjs/common": "11.2.7",

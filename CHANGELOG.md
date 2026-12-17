@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.5
+
+The skill follows the SDKs' security fixes. `references/node.md` says a missing, empty, `.` or `..` id is refused with a `TypeError`, that no request follows a redirect (`CanopyConnectionError` with `redirected: true`, or `token.jwks_redirected` for the signing keys, both a `500`), that a check at a node Canopy does not have is refused with `node_unknown`, and that a `toleranceSeconds` that is not a finite number of 0 or more is refused. `nestjs.md` gives that check `403` where it said `500`, and says `CanopyGuard` finds an AI agent acting for a person behind an app's own token verifier. `spa.md`, `react.md` and `angular.md` say `returnTo` is always a path on the app's origin and that signing out reaches the app's other open tabs; `spa.md` adds that another OAuth provider's return is left alone. `nextjs-app.md` says only a navigation to `/auth/sign-out` signs out. `choosing.md` says `onSignedIn` carries no recovery codes. The skill's code compiles against `@canopy-io/node` 0.33.0, `@canopy-io/nestjs` 0.12.0, `@canopy-io/browser` 0.10.0, `@canopy-io/nextjs` 0.6.0, and `@canopy-io/react` and `@canopy-io/angular` 0.4.4.
+
 ## 0.18.4
 
 The skill says how a Next.js app with the embedded forms tells Canopy each visitor's address. On Vercel there is nothing to set. On any other host the app sets `trustedProxyHops` or `clientAddress` on `canopyProxy`: neither has a default there, and without one Canopy counts every visitor as one caller, so they share one sign-in limit. `references/nextjs-app.md` says so under "The proxy", in its upgrade notes and among its mistakes, where it gave `trustedProxyHops` a default of `1`. The skill's code compiles against `@canopy-io/nextjs` 0.5.0.

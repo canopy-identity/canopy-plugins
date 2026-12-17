@@ -231,7 +231,11 @@ In `canopy-ios`, a sign-in with no page is `SignInOptions(prompt: .silent)`. Wri
 
 ## A phone app signed out only on the device
 
-Clearing the app's own state instead of signing out through the SDK leaves the person's Canopy session alive in the system browser, so the next sign-in comes straight back signed in with no form, as the same person. Call the SDK's `signOut()`: it forgets the session, revokes its refresh token, then opens Canopy's end-session page with the ID token as the hint. Register the app's sign-out address (`com.example.app:/signed-out`) under **Post-logout redirect URLs** and pass it as the post-logout redirect: without one the session still ends, but the person is left on Canopy's signed-out page to close the browser themselves. To show the form to someone already signed in to Canopy, sign in with the login prompt (`prompt: .login`, `Prompt.LOGIN`, `CanopyPrompt.login`) rather than signing them out.
+Clearing the app's own state instead of signing out through the SDK leaves the person's Canopy session alive in the system browser, so the next sign-in comes straight back signed in with no form, as the same person. Call the SDK's `signOut()`: it forgets the session, revokes its refresh token, then opens Canopy's end-session page with the ID token as the hint. Register the app's sign-out address (`com.example.app:/signed-out`) under **Post-logout redirect URLs** and pass it as the post-logout redirect: without one the person is left on Canopy's signed-out page to close the browser themselves, and when the revocation got no answer the app cannot be told whether Canopy ended the session. `signOut()` forgets the session on the device first, so when it throws the person is already signed out of the app: the unreachable error means Canopy may not have ended the session, and a store error means the device could not delete it (the next launch still starts signed out). Never treat a thrown `signOut()` as "still signed in". To show the form to someone already signed in to Canopy, sign in with the login prompt (`prompt: .login`, `Prompt.LOGIN`, `CanopyPrompt.login`) rather than signing them out.
+
+## A phone app's issuer that redirects
+
+The mobile SDKs follow no redirect. An `issuer` or `baseURL` (`baseUrl` on Android and Flutter) whose address answers with one fails every call with the unreachable error, whose `reason` names the origin the redirect pointed to. Set it to that final address. A refresh that meets a redirect keeps the session.
 
 ## Tokens copied out of the mobile SDK
 

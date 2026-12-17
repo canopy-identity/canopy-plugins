@@ -13,10 +13,10 @@ Android 7.0 (API level 24) or later. Its calls are suspend functions: call them 
 
 The addresses are matched exactly, with no wildcards:
 
-- **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use a scheme that is yours alone, such as the application id, so no other app receives the answer. The scheme takes letters, digits, `+`, `-` and `.` only: leave out an underscore.
+- **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use your own reverse-domain name, such as the application id. A scheme is not reserved for one app: another app on the phone can declare the same scheme and receive the answer. PKCE binds each sign-in to the app that started it, so that other app cannot sign in with the answer, though it can keep it from reaching your app. The scheme takes letters, digits, `+`, `-` and `.` only: leave out an underscore.
 - **An `https` App Link** your app is verified for. On the Environment's custom auth domain Canopy hosts the address and the file that verifies it: `https://auth.example.com/app/<client_id>/callback` for the sign-in, `https://auth.example.com/app/<client_id>/signed-out` for sign-out ("A verified link on a custom auth domain" below).
 
-Which one: when the Environment has an active custom auth domain, use the App Link. Android hands it only to the app the domain names, signed with a certificate the domain lists, where any app on the phone can claim a private-use scheme. Otherwise use the private-use scheme, which works on every Environment.
+Which one: when the Environment has an active custom auth domain, use the App Link. Android hands it only to the app the domain names, signed with a certificate the domain lists, where any app on the phone can claim a private-use scheme, so it is the stronger address. Otherwise use the private-use scheme, which works on every Environment.
 
 ## Install
 
@@ -34,9 +34,9 @@ android {
 }
 
 dependencies {
-    implementation("com.canopy-io:canopy-android:0.3.1")
+    implementation("com.canopy-io:canopy-android:0.4.0")
     // Only for the embedded sign-in and account forms, at the same version:
-    implementation("com.canopy-io:canopy-android-ui:0.3.1")
+    implementation("com.canopy-io:canopy-android-ui:0.4.0")
 }
 ```
 
@@ -207,16 +207,19 @@ class SessionViewModel(private val canopy: CanopyClient) : ViewModel() {
     fun signOut() {
         viewModelScope.launch {
             try {
-                // Forgets the session even when a later step fails.
+                // Forgets the session first: the person is signed out of the
+                // app whatever fails after.
                 canopy.signOut()
+            } catch (_: CanopyError.Unreachable) {
+                // Canopy could not be told, so the session may still stand
+                // there.
+                _message.value = "Signed out of this app, but Canopy could not be reached."
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                // Only a failure before the session was forgotten (Canopy
-                // could not be reached) leaves the person signed in.
-                if (canopy.isSignedIn()) {
-                    _message.value = "Could not sign out. Check the connection and try again."
-                }
+                // Any other failure also comes after the session was
+                // forgotten, such as the store failing to delete it: the
+                // person is signed out, and the next launch starts signed out.
             }
         }
     }
@@ -445,7 +448,7 @@ fun OrganizationSwitcher(canopy: CanopyClient) {
 - Checks the answer's `state` and the ID token's issuer, audience, nonce and expiry before keeping anything.
 - Refreshes the access token when it is within 60 seconds of expiring, one refresh at a time.
 - Ends the session on its own only when Canopy refuses a refresh, and calls `onSessionEnd` once; a refresh that could not finish ends nothing.
-- Signs out of both halves: `signOut()` forgets the session, revokes its refresh token, then opens Canopy's end-session page in a Custom Tab with the ID token as the hint, so the next sign-in asks for the person again. A sign-in or refresh that finishes after a sign-out never undoes it. Clearing the app's own state instead leaves the person's Canopy session in the browser, and the next sign-in comes straight back with no form.
+- Signs out of both halves: `signOut()` forgets the session, revokes its refresh token, then opens Canopy's end-session page in a Custom Tab with the ID token as the hint, so the next sign-in asks for the person again. A sign-in or refresh that finishes after a sign-out never undoes it. The session is forgotten first, so the person is signed out of the app even with no network. `signOut()` throws `CanopyError.Unreachable` when Canopy's discovery document could not be read, or when the revocation got no answer and the Custom Tab was closed before it came back on `postLogoutRedirectUri`: the session may then still stand at Canopy. Without a `postLogoutRedirectUri`, closing the tab is how it ends, so the app cannot be told whether Canopy was reached. When the store cannot delete the session, `KeystoreTokenStore` empties its file, so the next launch starts signed out, and `signOut()` throws the store's `IOException` once every other step is done. A thrown `signOut()` never leaves the person signed in to the app: never show it as "still signed in" or offer to sign out again. Clearing the app's own state instead leaves the person's Canopy session in the browser, and the next sign-in comes straight back with no form.
 - Batches permission checks and holds their answers, and the organizations list, until the token changes.
 
 ## How long a session lasts
@@ -454,11 +457,11 @@ A public client's session ends a fixed time after sign-in, however often it refr
 
 ## Errors
 
-Every failure is a `CanopyError`:
+Every failure is a `CanopyError`, except a stored session that cannot be read, or that `signOut()` could not delete, which throws the store's own error:
 
-- `CanopyError.Cancelled`: the person closed the Custom Tab. Not an error to show: leave the sign-in button where it was. Closing it at sign-out ends nothing more; the session was already forgotten.
+- `CanopyError.Cancelled`: the person closed the Custom Tab. Not an error to show: leave the sign-in button where it was. Closing it at sign-out is not this error: the session was already forgotten, and `signOut()` returns, or throws the unreachable error described above.
 - `CanopyError.Refused`: Canopy answered and refused, or the client refused what it was handed. Branch on `code`: an OAuth error (`invalid_grant`, `invalid_scope`, `login_required`), the API's code (`request.rate_limited`, with `retryAfterSeconds`), or the client's own (`state_mismatch`: the answer was for a sign-in this client did not start; `invalid_token`: the ID token failed its checks; `invalid_issuer`: the discovery document cannot be used, so check the issuer; `server_error`; `session_changed`: the person signed out while a sign-in or refresh was finishing, and nothing was kept). `needsSignIn` is true for `login_required`, `interaction_required` and `consent_required`, the answers to a `Prompt.NONE` sign-in that needs the person: show the sign-in button, never retry silently.
-- `CanopyError.Unreachable`: no answer could be read from `url` (no network, or an answer that did not decode). Nothing changed; offer to try again.
+- `CanopyError.Unreachable`: no answer could be read from `url` (no network, an answer that did not decode, or a redirect). No request follows a redirect: `reason` names the origin it pointed to, and the `issuer` or `baseUrl` must be set to that final address. A refresh that meets one keeps the session. Outside `signOut()` nothing changed: offer to try again. From `signOut()`, the person is already signed out of the app.
 - `CanopyError.UnsupportedRedirectUri`: the redirect or post-logout address cannot receive an answer on Android (an `http` address, for example). Use a private-use scheme or a verified App Link.
 - `restoreSession()` throws the store's own error, not a `CanopyError`, when the stored session cannot be read; the session stays unread and `LOADING`, and the next call that needs it reads again (and throws that error if it still cannot).
 
@@ -469,7 +472,7 @@ Every failure is a `CanopyError`:
 ### Set up, once per Environment
 
 1. A publishable key marked native: **Access Control → Integrations → Publishable Keys**, **Create Key**, **Used by** set to **Native**. A native key's session returns the refresh token in the response body, which the client keeps encrypted under an Android Keystore key. The key is not a secret.
-2. For single sign-on and social sign-in (and linking a social account in the account form): a return address on the `canopyRedirectScheme` scheme, such as `com.example.app:/sso`, under **Redirect URLs** (**Tenant → Authentication**, the **Allowed URLs** tab), passed to the form as `returnUrl`. `com.canopyio.CanopyRedirectActivity` receives it; an `https` App Link added to its intent filter works too. Without it those buttons are absent. They open a Custom Tab; closing it returns to the same screen.
+2. For single sign-on and social sign-in (and linking a social account in the account form): a return address on the `canopyRedirectScheme` scheme, such as `com.example.app:/sso`, under **Redirect URLs** (**Tenant → Authentication**, the **Allowed URLs** tab), passed to the form as `returnUrl`. `com.canopyio.CanopyRedirectActivity` receives it. Another app can declare the same scheme and receive the return, but each start carries a PKCE challenge that only this client's verifier answers, so that app cannot sign in with it, though it can keep it from reaching your app. An `https` App Link verified for the app and added to the activity's intent filter cannot be claimed by another app, so it is the stronger return address. Without a return address those buttons are absent. They open a Custom Tab; closing it returns to the same screen.
 3. For passkeys: "Passkeys in the form" below.
 4. The app's API verifies the form's access tokens with the Environment's id as `audience`: a Direct API token's `aud` is the Environment's id, never a client id. An API that also takes the app's Hosted Login tokens lists both, `[clientId, environmentId]` ([node.md](node.md)).
 
@@ -586,6 +589,7 @@ fun SignInScreen(client: CanopyDirectClient, showHome: () -> Unit, close: () -> 
 - `CanopySignInOptions` sets `language` (else the device's first language the Environment offers, else its default), `organization` (an organization's id to sign straight into), `returnUrl`, `showsCancel` (a **Cancel** for a form the app presents) and `onScreenChange` (each `CanopySignInScreen`, such as `LOGIN`, `MFA_CHALLENGE` or `FINISH_PROFILE`).
 - `onOutcome` is called on the main thread with `CanopySignInOutcome.SignedIn` (its `identity` and `mfaEnrollmentPending`) once a session is open, `Cancelled` when the person presses **Cancel**, or `Failed` (its `error`) when the form could not load the Environment's configuration, wording or look. Every other refusal is shown inside the form: show none of your own.
 - The form fills the space it is given, draws its own background, scrolls above the keyboard and never closes itself: the app moves on from `onOutcome`. Draw it inside an activity or fragment, whose view model store holds it. It keeps its place through a rotation and comes back after the process is ended, never with a password, code or token. On a screen with its own back link, the system back does what that link does; elsewhere back is the app's. In an app built with views, `CanopySignInView(context)` is the same form, with `client`, `start`, `options`, `appearance` and `onOutcome` as properties.
+- Secrets on the screen: while recovery codes or an authenticator app's key show, on Android 13 and later the form turns off the activity's picture in the Recents screen, and turns it back on when they leave, even if the app had turned it off itself. An app that keeps that activity out of Recents, or hides the codes before Android 13, sets `FLAG_SECURE` on the window (which also blocks screenshots), never `setRecentsScreenshotEnabled(false)`; the form never changes `FLAG_SECURE`. `onScreenChange` names the screens that show them (`CanopySignInScreen`, `CanopyAccountScreen`).
 - Insets: its content keeps clear of the system bars, the cutout and the keyboard through the window insets no ancestor has consumed. A parent that pads it by hand with `PaddingValues` (a `Scaffold`'s inner padding) also calls `consumeWindowInsets` with them.
 - The branding's support, terms and privacy links and the attribution mark are drawn under the form; its notice and footer content are not. Put what they say on your own screen around the form.
 
@@ -595,7 +599,7 @@ The form's session is the client's, on the same session layer as `CanopyClient`:
 
 - The snapshot names the person in `identity` (`DirectIdentity`: `id`, `email`, `firstName`, `lastName`), and `getIdentity()` reads it; `claims` is for a Hosted Login session.
 - `switchOrganization(organizationId)` moves the session into another organization, with no browser.
-- `signOut()` forgets the session, then asks Canopy to end it, with no browser page. Only no answer at all throws (`CanopyError.Unreachable`), since the session may still stand at Canopy.
+- `signOut()` forgets the session, then asks Canopy to end it, with no browser page. Whatever Canopy answers, the person is signed out here. Only no answer at all throws (`CanopyError.Unreachable`), since the session may still stand at Canopy; when the store cannot be read or cannot delete the session, the person is signed out all the same and `signOut()` throws the store's error once Canopy has answered.
 - A `CanopyClient` does not read this session, nor this client the Hosted Login one: each keeps its own. Read the session from the client that signed the person in.
 - Beyond the Hosted Login codes, `CanopyError.Refused` can carry `passkey_cancelled` (the person closed the system's prompt, or no key answers: show nothing) or `passkey_failed` (the device cannot run it); neither has a `status`.
 

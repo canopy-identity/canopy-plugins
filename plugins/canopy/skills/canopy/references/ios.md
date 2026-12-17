@@ -13,10 +13,10 @@ iOS 15 or later, Swift 6 (Xcode 16 or later). The package has no dependencies.
 
 The addresses are matched exactly, with no wildcards:
 
-- **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use a domain you control, such as the bundle identifier, so no other app receives the answer. The scheme takes letters, digits, `+`, `-` and `.` only: leave out an underscore. It needs no `Info.plist` entry: the browser sheet receives the answer on that scheme itself.
+- **A private-use scheme** in reverse-domain form, a colon and a single slash: `com.example.app:/callback` for the sign-in, `com.example.app:/signed-out` for sign-out. Use a domain you control, such as the bundle identifier. A scheme is not reserved for one app: another app on the phone can declare the same scheme and receive the answer. PKCE binds each sign-in to the app that started it, so that other app cannot sign in with the answer, though it can keep it from reaching your app. The scheme takes letters, digits, `+`, `-` and `.` only: leave out an underscore. It needs no `Info.plist` entry: the browser sheet receives the answer on that scheme itself.
 - **An `https` address** on a domain associated with the app (a universal link). On the Environment's custom auth domain Canopy hosts the address and the file that verifies it: `https://auth.example.com/app/<client_id>/callback` for the sign-in, `https://auth.example.com/app/<client_id>/signed-out` for sign-out ("A verified link on a custom auth domain" below). The sheet can return to an `https` address only on iOS 17.4 and later; earlier, the client throws `CanopyError.unsupportedRedirectURI`.
 
-Which one: when the Environment has an active custom auth domain and the app's minimum deployment target is iOS 17.4 or later, use the `https` address. iOS hands it only to the app the domain names, where any app on the phone can claim a private-use scheme. Otherwise use the private-use scheme, which works on every Environment and every iOS the package supports.
+Which one: when the Environment has an active custom auth domain and the app's minimum deployment target is iOS 17.4 or later, use the `https` address. iOS hands it only to the app the domain names, where any app on the phone can claim a private-use scheme, so it is the stronger address. Otherwise use the private-use scheme, which works on every Environment and every iOS the package supports.
 
 ## A verified link on a custom auth domain
 
@@ -57,7 +57,7 @@ let canopy = CanopyClient(
 Add the package by its repository address at an exact version. In Xcode, **File > Add Package Dependencies** with `https://github.com/canopy-identity/canopy-ios` and the **Exact Version** rule, then add the product `Canopy` to the app target, and the product `CanopyUI` too for the embedded forms. In a `Package.swift`:
 
 ```text
-.package(url: "https://github.com/canopy-identity/canopy-ios", exact: "0.4.1")
+.package(url: "https://github.com/canopy-identity/canopy-ios", exact: "0.5.0")
 
 .product(name: "Canopy", package: "canopy-ios")
 // Only for the embedded sign-in and account forms:
@@ -148,14 +148,16 @@ final class SessionModel: ObservableObject {
 
   func signOut() async {
     do {
-      // Forgets the session even when a later step fails.
+      // Forgets the session first: the person is signed out of the app
+      // whatever fails after.
       try await canopy.signOut()
+    } catch CanopyError.unreachable {
+      // Canopy could not be told, so the session may still stand there.
+      message = "Signed out of this app, but Canopy could not be reached."
     } catch {
-      // Only a failure before the session was forgotten (Canopy could not be
-      // reached) leaves the person signed in.
-      if await canopy.isSignedIn() {
-        message = "Could not sign out. Check the connection and try again."
-      }
+      // Any other failure also comes after the session was forgotten, such
+      // as the Keychain failing to delete it: the person is signed out, and
+      // the next launch starts signed out.
     }
   }
 }
@@ -354,7 +356,7 @@ struct OrganizationSwitcher: View {
 - Checks the answer's `state` and the ID token's issuer, audience, nonce and expiry before keeping anything.
 - Refreshes the access token when it is within 60 seconds of expiring, one refresh at a time.
 - Ends the session on its own only when Canopy refuses a refresh, and calls `onSessionEnd` once; a refresh that could not finish ends nothing.
-- Signs out of both halves: `signOut()` forgets the session, revokes its refresh token, then opens Canopy's end-session page in the sheet with the ID token as the hint, so the next sign-in asks for the person again. Clearing the app's own state instead leaves the person's Canopy session in the browser, and the next sign-in comes straight back with no form.
+- Signs out of both halves: `signOut()` forgets the session, revokes its refresh token, then opens Canopy's end-session page in the sheet with the ID token as the hint, so the next sign-in asks for the person again. The session is forgotten first, so the person is signed out of the app even with no network, and a sign-in or refresh that finishes after the sign-out keeps nothing. `signOut()` throws `CanopyError.unreachable` when the discovery document cannot be read, or when the revocation got no answer and the sheet was closed before it came back on `postLogoutRedirectURI`: the session may then still stand at Canopy. Without a `postLogoutRedirectURI`, closing the sheet is how it ends, so the app cannot be told whether Canopy ended the session. When the Keychain cannot delete the session, `signOut()` throws `KeychainTokenStore.Failure` once every other step is done; the next launch starts signed out. A thrown `signOut()` never leaves the person signed in to the app: never show it as "still signed in" or offer to sign out again. Clearing the app's own state instead leaves the person's Canopy session in the browser, and the next sign-in comes straight back with no form.
 - Batches permission checks and holds their answers, and the organizations list, until the token changes.
 
 ## How long a session lasts
@@ -363,9 +365,9 @@ A public client's session ends a fixed time after sign-in, however often it refr
 
 ## Errors
 
-- `CancellationError`: the person closed the sheet. Not an error to show: leave the sign-in button where it was. Closing the sheet at sign-out ends nothing more; the session was already forgotten.
+- `CancellationError`: the person closed the sheet. Not an error to show: leave the sign-in button where it was. Closing the sheet at sign-out is not this error: the session was already forgotten, and `signOut()` returns, or throws the unreachable error described above.
 - `CanopyError.refused(code:description:status:retryAfterSeconds:)`: Canopy answered and refused, or the client refused what it was handed. Branch on `error.code`: an OAuth error (`invalid_grant`, `invalid_scope`, `login_required`), the API's code (`request.rate_limited`, with `retryAfterSeconds`), or the client's own (`state_mismatch`: the answer was for a sign-in this client did not start; `invalid_token`: the ID token failed its checks; `invalid_issuer`: the discovery document cannot be used, so check the issuer; `server_error`; `session_changed`: the person signed out while a sign-in or refresh was finishing, and nothing was kept). `error.needsSignIn` is true for `login_required`, `interaction_required` and `consent_required`, the answers to a `prompt: .silent` sign-in that needs the person: show the sign-in button, never retry silently. The case is `.silent`, never `.none`: `prompt: .none` is Swift's own "no value" for an optional, so no `prompt` is sent and the form shows.
-- `CanopyError.unreachable(url:reason:)`: no answer could be read (no network, or an answer that did not decode). Nothing changed; offer to try again.
+- `CanopyError.unreachable(url:reason:)`: no answer could be read (no network, an answer that did not decode, or a redirect). No request follows a redirect: `reason` names the origin it pointed to, and the `issuer` or `baseURL` must be set to that final address. A refresh that meets one keeps the session. Outside `signOut()` nothing changed: offer to try again. From `signOut()`, the person is already signed out of the app.
 - `CanopyError.unsupportedRedirectURI(_)`: the redirect or post-logout address cannot receive an answer on this device: an `https` address before iOS 17.4, or an `http` one. Use a private-use scheme, or raise the app's minimum deployment target to iOS 17.4 for a verified link.
 - `KeychainTokenStore.Failure` (with the `OSStatus`) from `restoreSession()`: the Keychain could not be read, for example `errSecInteractionNotAllowed` before the device's first unlock. The session stays unread and loading.
 
@@ -376,7 +378,7 @@ A public client's session ends a fixed time after sign-in, however often it refr
 ### Set up, once per Environment
 
 1. A publishable key marked native: **Access Control → Integrations → Publishable Keys**, **Create Key**, **Used by** set to **Native**. A native key's session returns the refresh token in the response body, which the client keeps in the Keychain. The key is not a secret.
-2. For single sign-on and social sign-in (and linking a social account in the account form): a return address on the app's own scheme, such as `com.example.app:/sso`, under **Redirect URLs** (**Tenant → Authentication**, the **Allowed URLs** tab), passed to the form as `returnURL`. Without it those buttons are absent. They open the browser sheet; closing it returns to the same screen.
+2. For single sign-on and social sign-in (and linking a social account in the account form): a return address on the app's own scheme, such as `com.example.app:/sso`, under **Redirect URLs** (**Tenant → Authentication**, the **Allowed URLs** tab), passed to the form as `returnURL`. Without it those buttons are absent. They open the browser sheet; closing it returns to the same screen. Another app can claim the same scheme and receive the return, but each start carries a PKCE challenge that only this client's verifier answers, so that app cannot sign in with it, though it can keep it from reaching your app. An `https` return address on a domain associated with the app (a universal link) cannot be claimed by another app, so it is the stronger return address where the device supports it.
 3. For passkeys: "Passkeys in the form" below.
 4. The app's API verifies the form's access tokens with the Environment's id as `audience`: a Direct API token's `aud` is the Environment's id, never a client id. An API that also takes the app's Hosted Login tokens lists both, `[clientId, environmentId]` ([node.md](node.md)).
 
@@ -485,7 +487,7 @@ The form's session is the client's, on the same session layer as `CanopyClient`:
 
 - The snapshot names the person in `identity` (`DirectIdentity`: `id`, `email`, `firstName`, `lastName`), and `getIdentity()` reads it; `claims` is for a Hosted Login session.
 - `switchOrganization(_:)` moves the session into another organization, with no browser.
-- `signOut()` forgets the session, then asks Canopy to end it, with no browser page. Only no answer at all throws, since the session may still stand at Canopy.
+- `signOut()` forgets the session, then asks Canopy to end it, with no browser page. Whatever Canopy answers, the person is signed out here. Only no answer at all throws (`CanopyError.unreachable`), since the session may still stand at Canopy; when the Keychain cannot delete the session, it throws `KeychainTokenStore.Failure` once Canopy has answered, and the next launch starts signed out.
 - A `CanopyClient` does not read this session, nor this client the Hosted Login one: each keeps its own. Read the session from the client that signed the person in.
 - Beyond the Hosted Login codes, a refusal's `code` can be `session_revoked`, `login_required`, `captcha_unsupported`, `passkey_cancelled` (the person dismissed the system's prompt, or holds no key that answers: show nothing) or `passkey_failed` (the device cannot run it).
 

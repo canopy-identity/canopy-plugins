@@ -108,7 +108,7 @@ A class takes any CSS property. The pages' own styles sit in a cascade layer bel
 
 ## Pages and providers
 
-Start a rule with a page's name to style one page: `[data-page="register"] .hp-card { padding: 40px; }`. The pages: `login`, `register`, `finish-profile`, `verify-first`, `forgot-password`, `reset-password`, `verify-email`, `mfa-challenge`, `mfa-enroll`, `mfa-enrollment-codes`, `security`, `security-account`, `security-add-factor`, `security-remove-factor`, `security-codes-regen`, `accept-invite`, `logout`, `sso-continue`, `sso-error`, `sso-test-result`, `social-test-result`, `form-expired`, `setup-expired`, `broken-sign-in-request`, `email-change-sign-in`.
+Start a rule with a page's name to style one page: `[data-page="register"] .hp-card { padding: 40px; }`. The pages: `login`, `register`, `finish-profile`, `app-approval`, `verify-first`, `forgot-password`, `reset-password`, `verify-email`, `mfa-challenge`, `mfa-enroll`, `mfa-enrollment-codes`, `security`, `security-account`, `security-add-factor`, `security-remove-factor`, `security-codes-regen`, `accept-invite`, `logout`, `sso-continue`, `saml-post`, `sso-error`, `sso-test-result`, `social-test-result`, `form-expired`, `setup-expired`, `broken-sign-in-request`, `email-change-sign-in`.
 
 A social sign-in button's form names its provider: `[data-provider="google"]`; the passkey button's is `[data-provider="passkey"]`.
 

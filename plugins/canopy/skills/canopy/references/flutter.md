@@ -9,7 +9,7 @@ Flutter 3.50.1 or later (Dart 3.14), iOS 15 or later, Android 7.0 (API level 24)
 ## Set up, once per Environment
 
 1. In the Developer Console, open **Access Control → Integrations → OAuth Clients** and click **Register OAuth Client**. Set **Client Type** to **Public** (it cannot change later) and give it a **Name**, such as `Mobile app`. Under **Redirect URIs**, type the app's redirect address and click **Add URI**. Under **Post-logout redirect URLs**, type the app's sign-out address and click **Add URL**: without one, sign-out still ends the person's Canopy session, but leaves them on Canopy's signed-out page to close the browser themselves. Under **Scopes**, tick each scope the app will ask for beyond `profile` and `email`, which start ticked (`openid` is always included): `permissions` when the app passes it in `scopes`. A scope the client does not hold is refused with `invalid_scope` before the sign-in page opens. Click **Register** and copy the **Client ID**; a public client has no secret.
-2. Click the client's row: the **OAuth Client Details** drawer's **Credentials** show the **Issuer** the app is configured with, and **Edit client** changes the addresses and the scopes later. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris`, `post_logout_redirect_uris` and `scopes` registers the same client in one call.
+2. Click the client's row: its dialog opens on the **Details** tab, whose **Credentials** show the **Issuer** the app is configured with, and **Edit** changes the addresses and the scopes later. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris`, `post_logout_redirect_uris` and `scopes` registers the same client in one call.
 
 One client and one pair of addresses serve both platforms, matched exactly, with no wildcards:
 
@@ -49,7 +49,7 @@ android {
 
 For an Environment whose custom auth domain is **Active** (**Access Control → Integrations → Custom Auth Domain**), here `auth.example.com`:
 
-1. Name both apps on the one client. Click the client's row, click **Edit client**, and fill in the **Phone app** group: **iOS team ID** (the Apple developer team that signs the app: ten capital letters and digits) and **iOS bundle ID**; **Android package name** (the application id) and, under **Android certificate fingerprints**, the SHA-256 fingerprint of each certificate that signs the app, as `keytool`, `./gradlew signingReport` and the Play Console print them. An app distributed by Google Play names two: its upload key and the app signing key Play re-signs it with. Over the API, `ios_app` with `team_id` and `bundle_id` and `android_app` with `package_name` and `sha256_cert_fingerprints`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
+1. Name both apps on the one client. Click the client's row, click **Edit**, and fill in the **Phone App** group: **iOS team ID** (the Apple developer team that signs the app: ten capital letters and digits) and **iOS bundle ID**; **Android package name** (the application id) and, under **Android certificate fingerprints**, the SHA-256 fingerprint of each certificate that signs the app, as `keytool`, `./gradlew signingReport` and the Play Console print them. An app distributed by Google Play names two: its upload key and the app signing key Play re-signs it with. Over the API, `ios_app` with `team_id` and `bundle_id` and `android_app` with `package_name` and `sha256_cert_fingerprints`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
 2. Register `https://auth.example.com/app/<client_id>/callback` under **Redirect URIs** and `https://auth.example.com/app/<client_id>/signed-out` under **Post-logout redirect URLs**, with the client's own **Client ID** in the path. Click **Save Changes**.
 3. **iOS.** Open `ios/Runner.xcworkspace` in Xcode and add the **Associated Domains** capability to the Runner target (**Signing & Capabilities**) with two entries, which become `ios/Runner/Runner.entitlements`:
 
@@ -113,7 +113,7 @@ import 'package:flutter/widgets.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // The issuer is the Environment's: the OAuth client's drawer,
+  // The issuer is the Environment's: the OAuth client's dialog,
   // Credentials → Issuer (or your custom auth domain).
   final canopy = CanopyClient(
     issuer: 'https://auth.canopy-io.com/environments/<environment_id>',
@@ -620,7 +620,7 @@ class CanopyLook extends StatelessWidget {
 With a native key, every passkey call runs under the domain the phone trusts the app with, and Canopy accepts an answer only from the Environment's own apps:
 
 1. A relying party a phone can use: the Environment's **Relying-party id**, once its domain serves the files that name the apps (`/.well-known/apple-app-site-association` under `webcredentials`, `/.well-known/assetlinks.json`) and **Use this domain for passkeys in phone apps** is turned on beside it (**Phone app files** under **Passkey relying party** shows what to serve); otherwise the Environment's active custom auth domain, which serves both files itself. With neither, the app has no passkeys.
-2. Both apps named on an active public OAuth client: **Phone app**, with **iOS team ID** and **iOS bundle ID**, **Android package name** and **Android certificate fingerprints** (`ios_app`, `android_app` over the API).
+2. Both apps named on an active public OAuth client: **Phone App**, with **iOS team ID** and **iOS bundle ID**, **Android package name** and **Android certificate fingerprints** (`ios_app`, `android_app` over the API).
 3. On iOS, `webcredentials:<that domain>` in the Runner target's **Associated Domains**.
 
 The form shows a passkey sign-in, a passkey or security key for a second factor, and adding a sign-in passkey only while `nativePasskeysAvailable` (from `getConfig()`) is `true` and `deviceSupportsPasskeys()` is `true` (iOS 16 or later, Android 9 or later); otherwise those controls are absent. A form of your own asks both:

@@ -9,7 +9,7 @@ iOS 15 or later, Swift 6 (Xcode 16 or later). The package has no dependencies.
 ## Set up, once per Environment
 
 1. In the Developer Console, open **Access Control → Integrations → OAuth Clients** and click **Register OAuth Client**. Set **Client Type** to **Public** (it cannot change later) and give it a **Name**, such as `iOS app`. Under **Redirect URIs**, type the app's redirect address and click **Add URI**. Under **Post-logout redirect URLs**, type the app's sign-out address and click **Add URL**: without one, sign-out still ends the person's Canopy session, but leaves them on Canopy's signed-out page to close the sheet themselves. Under **Scopes**, tick each scope the app will ask for beyond `profile` and `email`, which start ticked (`openid` is always included): `permissions` when the app passes it in `scopes`. A scope the client does not hold is refused with `invalid_scope` before the sign-in page opens. Click **Register** and copy the **Client ID**; a public client has no secret.
-2. Click the client's row: the **OAuth Client Details** drawer's **Credentials** show the **Issuer** the app is configured with, and **Edit client** changes the addresses and the scopes later. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris`, `post_logout_redirect_uris` and `scopes` registers the same client in one call.
+2. Click the client's row: its dialog opens on the **Details** tab, whose **Credentials** show the **Issuer** the app is configured with, and **Edit** changes the addresses and the scopes later. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris`, `post_logout_redirect_uris` and `scopes` registers the same client in one call.
 
 The addresses are matched exactly, with no wildcards:
 
@@ -22,7 +22,7 @@ Which one: when the Environment has an active custom auth domain and the app's m
 
 For an Environment whose custom auth domain is **Active** (**Access Control → Integrations → Custom Auth Domain**), here `auth.example.com`:
 
-1. Name the app on its client. Click the client's row, click **Edit client**, and fill in the **Phone app** group: **iOS team ID** (the Apple developer team that signs the app: ten capital letters and digits) and **iOS bundle ID**. Over the API, `ios_app` with `team_id` and `bundle_id`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
+1. Name the app on its client. Click the client's row, click **Edit**, and fill in the **Phone App** group: **iOS team ID** (the Apple developer team that signs the app: ten capital letters and digits) and **iOS bundle ID**. Over the API, `ios_app` with `team_id` and `bundle_id`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
 2. Register `https://auth.example.com/app/<client_id>/callback` under **Redirect URIs** and `https://auth.example.com/app/<client_id>/signed-out` under **Post-logout redirect URLs**, with the client's own **Client ID** in the path. Click **Save Changes**.
 3. In Xcode, add the **Associated Domains** capability to the app target (**Signing & Capabilities**) with two entries, which become the target's entitlements:
 
@@ -75,7 +75,7 @@ import Canopy
 import Foundation
 
 // One client for the app's life. The issuer is the Environment's: the OAuth
-// client's drawer, Credentials → Issuer (or your custom auth domain).
+// client's dialog, Credentials → Issuer (or your custom auth domain).
 let canopy = CanopyClient(
   issuer: URL(string: "https://auth.canopy-io.com/environments/<environment_id>")!,
   clientID: "<public client_id>",
@@ -504,7 +504,7 @@ The form wears the Environment's branding, read as values (`getTheme()`: colors 
 With a native key, every passkey call runs under the domain iOS trusts the app with, and Canopy accepts an answer only from the Environment's own apps:
 
 1. A relying party a phone can use: the Environment's **Relying-party id**, once its domain serves `/.well-known/apple-app-site-association` naming the app under `webcredentials` and **Use this domain for passkeys in phone apps** is turned on beside it (**Phone app files** under **Passkey relying party** shows what to serve); otherwise the Environment's active custom auth domain, which serves the file itself. With neither, the app has no passkeys.
-2. The app named on an active public OAuth client: **Phone app**, **iOS team ID** and **iOS bundle ID** (`ios_app` over the API).
+2. The app named on an active public OAuth client: **Phone App**, **iOS team ID** and **iOS bundle ID** (`ios_app` over the API).
 3. `webcredentials:<that domain>` in the app's **Associated Domains**. Without it the system refuses every prompt (`passkey_failed`).
 
 `getConfig().nativePasskeysAvailable` is `true` once 1 and 2 hold. The form shows **Sign in with a passkey**, the passkeys above the email field's keyboard and adding a sign-in passkey only while it is `true` and the device runs iOS 16 or later; a security key as a second factor works on iOS 15 too. Otherwise those controls are absent. A form of your own checks the same: while it is `false`, every passkey call is refused with `403 auth.native_passkeys_unavailable`. A passkey made for another domain, such as one made on the hosted pages on Canopy's own address, is not offered in the app.

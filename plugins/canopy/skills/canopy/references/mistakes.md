@@ -8,7 +8,11 @@ Each entry: what goes wrong, and what to write instead. Use this list when revie
 
 ## The wrong `audience` for the sign-in shape
 
-A Hosted Login access token's `aud` is your OAuth `client_id`; a Direct API token's is the Environment's id. A verifier without `audience` rejects both with `token.audience_unverified`, and one naming only the client id rejects every Direct API token with `token.audience_mismatch`. Name the one your app signs in with, or list both to accept both, and never "fix" either error by skipping the check: `aud` is what stops a token minted for another client being accepted by your backend.
+A Hosted Login access token's `aud` is your OAuth `client_id`; a Direct API token's is the Environment's id. A verifier without `audience` rejects both with `token.audience_unverified`, and one naming only the client id rejects every Direct API token with `token.audience_mismatch`. Name the one your app signs in with, or list both to accept both, and never "fix" either error by skipping the check: `aud` is what stops a token minted for another client being accepted by your backend. An outside app's access token (an app another company makes, registered as **Another Company's App**) is signed with the same Environment keys as yours, so an API that checks only the signature and issuer accepts it. Set `audience` to your own client's `client_id`, or the Environment's id for Direct API tokens, and nothing else: that is what refuses the outside app's token with `token.audience_mismatch`.
+
+## A SAML app treated as an OAuth client
+
+Looking for a client id and client secret to give an app another company makes that signs people in with SAML. A SAML app (**Integrations → SAML Apps**, `/api/v1/saml-apps`) is not an OAuth client and has neither. Give the app the Environment's **Sign-In URL**, **Issuer** and **Metadata URL** and the Environment's SAML signing certificate (`/api/v1/saml-signing-certificates`), and enter the app's entity ID and ACS URLs on the SAML app ([choosing.md](choosing.md), "Signing your people in to another company's app").
 
 ## Verifying without naming the issuer
 
@@ -217,7 +221,7 @@ A phone app that loads Canopy's hosted sign-in in a `WKWebView`, an Android `Web
 Registering an `https` redirect address for a phone app and stopping there. The phone hands the address to the app only when the domain names that app, so each of these leaves the sign-in in the browser with nothing to return to:
 
 - The address is on Canopy's own sign-in host (`https://auth.canopy-io.com/...`). Canopy serves the files a phone checks on a custom auth domain only; an Environment without one uses a private-use scheme (`com.example.app:/callback`).
-- The client names no app. Fill in **Phone app** in the client's **Edit client** dialog (`ios_app`, `android_app` over the API), on the public client the app signs in with.
+- The client names no app. Fill in **Phone App** in the client's **Edit OAuth Client** dialog (`ios_app`, `android_app` over the API), on the public client the app signs in with.
 - The path is not the client's own. The files name `/app/<client_id>/` for each client and nothing else: register `https://<custom auth domain>/app/<client_id>/callback` and `/app/<client_id>/signed-out`.
 - The app does not declare the domain: **Associated Domains** with `applinks:` and `webcredentials:` on iOS, an `android:autoVerify="true"` intent filter on `com.canopyio.CanopyRedirectActivity` on Android.
 - The Android fingerprint is another certificate's. A debug build, the upload key and Play's app signing key each have their own; name every one that signs a build people install. `adb shell pm get-app-links <package name>` reads `verified` when it matches.

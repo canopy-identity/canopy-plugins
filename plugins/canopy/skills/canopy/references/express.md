@@ -109,6 +109,7 @@ export default app;
 Notes:
 
 - Create the verifier and the authorizer **once**, at module level. Per-request instances throw away the key-set and grant caches, which turns every request into network calls.
+- `audience` names only your own client's `client_id` or the Environment's id: an outside app's tokens are signed with the same Environment keys, and the audience is what refuses them (`token.audience_mismatch`; see [node.md](node.md), "Verifying an access token").
 - A scoped API key needs the scopes the authorizer reads with: `identity.view`, `hierarchy.view`, and `oauth_client.view` or `rbac.view_assignments` where a route admits a machine client or an AI agent. A read it lacks is refused `403`, the check rejects with that `CanopyError`, and `authorizationErrorStatus` answers `500`. Log `error.correlationId` with it.
 - The node comes from the route or from your own records (the node a document belongs to), never from a query string or header the caller sets freely.
 - Fastify, Hono, Koa or a Next.js route handler: the same two steps. Verify the bearer token, then call `authorizer.evaluate`, mapping errors with `authorizationErrorStatus`.

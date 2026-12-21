@@ -9,7 +9,7 @@ Android 7.0 (API level 24) or later. Its calls are suspend functions: call them 
 ## Set up, once per Environment
 
 1. In the Developer Console, open **Access Control → Integrations → OAuth Clients** and click **Register OAuth Client**. Set **Client Type** to **Public** (it cannot change later) and give it a **Name**, such as `Android app`. Under **Redirect URIs**, type the app's redirect address and click **Add URI**. Under **Post-logout redirect URLs**, type the app's sign-out address and click **Add URL**: without one, sign-out still ends the person's Canopy session, but leaves them on Canopy's signed-out page to close the Custom Tab themselves. Under **Scopes**, tick each scope the app will ask for beyond `profile` and `email`, which start ticked (`openid` is always included): `permissions` when the app passes it in `scopes`. A scope the client does not hold is refused with `invalid_scope` before the sign-in page opens. Click **Register** and copy the **Client ID**; a public client has no secret.
-2. Click the client's row: the **OAuth Client Details** drawer's **Credentials** show the **Issuer** the app is configured with, and **Edit client** changes the addresses and the scopes later. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris`, `post_logout_redirect_uris` and `scopes` registers the same client in one call.
+2. Click the client's row: its dialog opens on the **Details** tab, whose **Credentials** show the **Issuer** the app is configured with, and **Edit** changes the addresses and the scopes later. Over the API, `POST /api/v1/oauth-clients` with `"client_type": "public"`, `redirect_uris`, `post_logout_redirect_uris` and `scopes` registers the same client in one call.
 
 The addresses are matched exactly, with no wildcards:
 
@@ -48,7 +48,7 @@ The library's manifest, merged into the app's, declares the `INTERNET` permissio
 
 For an Environment whose custom auth domain is **Active** (**Access Control → Integrations → Custom Auth Domain**), here `auth.example.com`:
 
-1. Name the app on its client. Click the client's row, click **Edit client**, and fill in the **Phone app** group: **Android package name** (the application id) and, under **Android certificate fingerprints**, the SHA-256 fingerprint of each certificate that signs the app, as `keytool`, `./gradlew signingReport` and the Play Console print them. An app distributed by Google Play names two: its upload key and the app signing key Play re-signs it with. Add the debug certificate's too while debug builds sign in against this Environment. Over the API, `android_app` with `package_name` and `sha256_cert_fingerprints`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
+1. Name the app on its client. Click the client's row, click **Edit**, and fill in the **Phone App** group: **Android package name** (the application id) and, under **Android certificate fingerprints**, the SHA-256 fingerprint of each certificate that signs the app, as `keytool`, `./gradlew signingReport` and the Play Console print them. An app distributed by Google Play names two: its upload key and the app signing key Play re-signs it with. Add the debug certificate's too while debug builds sign in against this Environment. Over the API, `android_app` with `package_name` and `sha256_cert_fingerprints`, on `POST /api/v1/oauth-clients` or `PATCH /api/v1/oauth-clients/:id`. Only a public client may name an app.
 2. Register `https://auth.example.com/app/<client_id>/callback` under **Redirect URIs** and `https://auth.example.com/app/<client_id>/signed-out` under **Post-logout redirect URLs**, with the client's own **Client ID** in the path. Click **Save Changes**.
 3. Keep the `canopyRedirectScheme` placeholder set to the application id, and add the link to the library's redirect activity in `AndroidManifest.xml`:
 
@@ -112,7 +112,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // The issuer is the Environment's: the OAuth client's drawer,
+        // The issuer is the Environment's: the OAuth client's dialog,
         // Credentials → Issuer (or your custom auth domain).
         canopy =
             CanopyClient(
@@ -616,7 +616,7 @@ The form wears the Environment's branding, read as values (`getTheme()`: colors 
 Passkeys need Android 9 (API level 28) or later. With a native key, every passkey call runs under the domain the phone trusts the app with, and Canopy accepts an answer only from the Environment's own apps:
 
 1. A relying party a phone can use: the Environment's **Relying-party id**, once its domain serves `/.well-known/assetlinks.json` granting the app `delegate_permission/common.get_login_creds` and **Use this domain for passkeys in phone apps** is turned on beside it (**Phone app files** under **Passkey relying party** shows what to serve); otherwise the Environment's active custom auth domain, which serves the file itself. With neither, the app has no passkeys.
-2. The app named on an active public OAuth client: **Phone app**, **Android package name** and the **Android certificate fingerprints** of every certificate that signs a build people install (`android_app` over the API). The same app signed with another certificate is refused.
+2. The app named on an active public OAuth client: **Phone App**, **Android package name** and the **Android certificate fingerprints** of every certificate that signs a build people install (`android_app` over the API). The same app signed with another certificate is refused.
 
 `getConfig().nativePasskeysAvailable` is `true` once both hold. The form shows a passkey sign-in, a passkey or security key for a second factor, and adding a sign-in passkey only while it is `true` and the device runs Android 9 or later; otherwise those controls are absent. A form of your own checks the same: while it is `false`, every passkey call is refused with `403 auth.native_passkeys_unavailable`. A passkey made for another domain, such as one made on the hosted pages on Canopy's own address, is not offered in the app.
 

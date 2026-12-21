@@ -216,7 +216,7 @@ export async function rebrandSignIn() {
 
 ## Verifying an access token
 
-One fetch of the signing keys, then every verification is local. Name the Environment, and the audience your tokens carry: a Hosted Login token's `aud` is your OAuth `client_id`, a Direct API token's is the Environment's id. The verifier refuses a token whose `aud` it was not told to check; list both to accept both.
+One fetch of the signing keys, then every verification is local. Name the Environment, and the audience your tokens carry: a Hosted Login token's `aud` is your OAuth `client_id`, a Direct API token's is the Environment's id. The verifier refuses a token whose `aud` it was not told to check; list both to accept both. An outside app's tokens (an app another company makes, signing your people in through the Environment) are signed with the same Environment keys, so the audience is what tells your tokens from that app's: one naming another audience is refused with `token.audience_mismatch`, and with no `audience` configured, any token that names one is refused with `token.audience_unverified`. Name only your own client's `client_id` or the Environment's id, never an outside app's.
 
 ```ts
 import {

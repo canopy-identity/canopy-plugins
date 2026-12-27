@@ -49,7 +49,7 @@ Canopy draws the sign-in, sign-up, password, MFA and account pages itself (the *
 
 `logo_url`, `logo_dark_url`, `favicon_url`, `background_image_url`, `background_image_dark_url`, `panel_image_url` and `panel_image_dark_url` take only the `url` that `ApiBrandingController_uploadImage` answers. Any other address, the site's own included, is refused with `branding.image_not_uploaded`, in the preview and the preview link as in a save.
 
-Call it with the image's public https address in `url` and the `slot` its field takes; Canopy fetches the image once, draws it again and stores it:
+Call it with the `slot` its field takes and the image, in `url` or in `image`; Canopy draws it again and stores it:
 
 | Field                                               | `slot`       | The file                                                                  |
 | --------------------------------------------------- | ------------ | ------------------------------------------------------------------------- |
@@ -60,7 +60,11 @@ Call it with the image's public https address in `url` and the `slot` its field 
 
 PNG, JPEG, WebP and SVG are taken. An SVG is drawn into pixels and refused if it loads anything outside itself. Put the answered `url` in the field; a stored image fits only the fields of its own slot. A refusal names its rule (`branding.image_too_small`, `branding.image_too_large`, `branding.image_unreadable`, `branding.image_svg_external`, `branding.image_url_refused` for an address that is not public https, `branding.image_url_unreachable`): say it to the user and leave that field as it is. Uploads are limited to 30 a minute.
 
-Upload by address only. An image with no public address (a logo drawn inline as `<svg>` in the page, a file on the user's machine, a screenshot) cannot be passed through the MCP server: tell the user which image it is and that they upload it in the Console (**Tenant → Branding**, the field's drop zone), and carry on with the rest.
+Choose how to send each image:
+
+- **`url`**, for an image with a public https address, such as one on the user's site. Canopy fetches it once. It must answer `200` within 5 seconds, and Canopy follows no redirect.
+- **`image`**, the file base64-encoded, for a logo or favicon with no public address: a file on the user's machine, or a logo drawn inline as `<svg>` in the page. The whole encoding travels in the tool call, so send only a small file this way. Take an SVG's `<metadata>` out before encoding it, because design tools add kilobytes there that Canopy drops anyway.
+- **Neither**, for a photo with no public address (a background or panel picture on the user's machine, a screenshot). Its encoding runs to hundreds of kilobytes, too much for a tool call. Tell the user which image it is, and say they can upload it in the Console (**Tenant → Branding**, **Edit** on the Environment, the field's drop zone) or give you a public https address for it. Then carry on with the rest.
 
 Pick the curated font that matches the design's font by name (`Inter` is `inter`, `DM Sans` is `dm-sans`). When the design's font is not in the list, use the closest curated font of the same kind and say so; use a WOFF2 URL only when the user gives one or the site serves one over https.
 

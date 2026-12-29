@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.10
+
+The skill follows the SDKs' refusal of an outside app's token. A token issued to an app another company makes (`app_kind: "third_party"`) is signed with the same Environment keys as the customer's own, and the skill said the audience was what refused it. `TokenVerifier` and `CanopyTokenGuard` now refuse it whatever `audience` lists, with `token.third_party_app_not_allowed` (a `401`): rule 3 in `SKILL.md`, `references/node.md`, `nestjs.md`, `express.md` and `mistakes.md` say so. They say `allowThirdPartyAppTokens: true` is for the outside app's own code and never for the customer's API, and that a backend with no Canopy SDK must refuse `app_kind: "third_party"` itself. The skill's code compiles against `@canopy-io/node` 0.34.0, `@canopy-io/nestjs` 0.13.0 and `@canopy-io/nextjs` 0.6.1.
+
 ## 0.18.9
 
 The branding skill sends a local logo or favicon to Canopy itself. `canopy-branding/SKILL.md` said an image went to `ApiBrandingController_uploadImage` only by its public address, and left an image with no public address for the user to upload in the Console. The tool also takes the file base64-encoded in `image`. The skill now uploads a logo or favicon from a file on the user's machine, or a logo drawn inline as `<svg>` in the page, that way, and takes an SVG's `<metadata>` out first. A photo with no public address is still too large for a tool call: the skill names it and says the user uploads it in the Console (**Edit** on the Environment, the field's drop zone) or gives it a public https address.
